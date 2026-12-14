@@ -74,7 +74,7 @@ def test_pull_state(tmp_path, monkeypatch):
         return Resp(buf.getvalue())
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    out = tmp_path / "out.db"
+    out = tmp_path / "fresh" / "machine" / "out.db"  # folder does not exist yet
     meta = st.pull_state("o/r", out, key=key, token="t")
     assert meta["id"] == 2 and out.read_bytes() == b"db"
 

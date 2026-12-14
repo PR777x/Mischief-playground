@@ -114,6 +114,7 @@ def pull_state(repo: str, dst: str | Path, key: str | None = None, token: str | 
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         enc = z.read(ENCRYPTED_NAME)
     tmp = Path(str(dst) + ".enc.tmp")
+    tmp.parent.mkdir(parents=True, exist_ok=True)  # first pull on a new machine
     tmp.write_bytes(enc)
     try:
         decrypt_file(tmp, dst, key)
