@@ -1,0 +1,152 @@
+# Runs inboxish every 15 minutes on GitHub's free runners (free for public repos).
+#
+# Nothing happens until you:
+#   1. add the secrets listed in docs/SETUP.md, and
+#   2. set the repository VARIABLE  INBOXISH_ENABLED = true
+#      (Settings > Secrets and variables > Actions > Variables).
+#
+# Privacy on a public repo:
+#   * logs contain counts only (never subjects, senders or bodies)
+#   * state is encrypted with INBOXISH_STATE_KEY before it is cached or uploaded
+#   * this workflow never runs on pull requests, so forks can't reach your secrets
+name: inboxish
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (classify, but change nothing in Gmail)"
+        type: boolean
+        default: false
+      force_brief:
+        description: "Send the morning brief now"
+        type: boolean
+        default: false
+      force_digest:
+        description: "Send the weekly digest now"
+        type: boolean
+        default: false
+      lookback_days:
+        description: "Look back this many days (e.g. 7 for a first backfill; blank = config)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: write # only used to keep the schedule alive (see last step)
+
+concurrency:
+  group: inboxish-state
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: vars.INBOXISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      STATE_DIR: ${{ github.workspace }}/.inboxish-state
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: pip install --quiet .
+
+      - name: Restore encrypted state
+        uses: actions/cache/restore@v4
+        with:
+          path: .inboxish-state/inboxish.db.enc
+          key: inboxish-state-${{ github.run_id }}
+          restore-keys: inboxish-state-
+
+      - name: Decrypt state
+        env:
+          INBOXISH_STATE_KEY: ${{ secrets.INBOXISH_STATE_KEY }}
+        run: |
+          mkdir -p "$STATE_DIR"
+          if [ -z "$INBOXISH_STATE_KEY" ]; then
+            echo "::error::Missing secret INBOXISH_STATE_KEY (create one with: inboxish state keygen)"; exit 1
+          fi
+          if [ -f "$STATE_DIR/inboxish.db.enc" ]; then
+            inboxish state decrypt "$STATE_DIR/inboxish.db.enc" "$STATE_DIR/inboxish.db"
+          else
+            echo "No previous state found; starting fresh."
+          fi
+
+      - name: Triage
+        env:
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          INBOXISH_CONFIG: ${{ secrets.INBOXISH_CONFIG }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_BRIEF: ${{ inputs.force_brief }}
+          FORCE_DIGEST: ${{ inputs.force_digest }}
+          LOOKBACK: ${{ inputs.lookback_days }}
+        run: |
+          args=(run --state "$STATE_DIR/inboxish.db")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          [ "$FORCE_BRIEF" = "true" ] && args+=(--force-brief)
+          [ "$FORCE_DIGEST" = "true" ] && args+=(--force-digest)
+          [ -n "$LOOKBACK" ] && args+=(--lookback-days "$LOOKBACK")
+          if [ -z "$INBOXISH_CONFIG" ] && [ -f inboxish.yaml ]; then export INBOXISH_CONFIG_FILE=inboxish.yaml; fi
+          inboxish "${args[@]}"
+
+      - name: Encrypt state
+        if: always()
+        env:
+          INBOXISH_STATE_KEY: ${{ secrets.INBOXISH_STATE_KEY }}
+        run: |
+          if [ -f "$STATE_DIR/inboxish.db" ]; then
+            inboxish state encrypt "$STATE_DIR/inboxish.db" "$STATE_DIR/inboxish.db.enc"
+            rm -f "$STATE_DIR/inboxish.db"
+          fi
+
+      - name: Save encrypted state
+        if: always() && hashFiles('.inboxish-state/inboxish.db.enc') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .inboxish-state/inboxish.db.enc
+          key: inboxish-state-${{ github.run_id }}
+
+      - name: Upload encrypted state (for the local dashboard)
+        if: always() && hashFiles('.inboxish-state/inboxish.db.enc') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: inboxish-state
+          path: .inboxish-state/inboxish.db.enc
+          retention-days: 2
+          if-no-files-found: ignore
+
+      - name: Keep the schedule alive
+        # GitHub pauses scheduled workflows in repos with no activity for 60 days.
+        # Re-enabling once a day prevents that. Harmless if it fails.
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%H)" = "06" ] && [ "$(date -u +%M)" -lt 15 ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/inboxish.yml/enable" && echo "schedule kept alive"
+          fi
+
+      - name: Prune old state caches
+        # Each run saves a small new cache entry; keep only the 5 newest.
+        if: github.event_name == 'schedule' && always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/caches?key=inboxish-state-&sort=created_at&direction=desc&per_page=100" \
+            --jq '.actions_caches[5:][].id' | while read -r id; do
+              gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" >/dev/null || true
+            done

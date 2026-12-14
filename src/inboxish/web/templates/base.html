@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}{% endblock %} · inboxish</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="container">
+    <a class="brand" href="/" aria-label="inboxish overview">
+      <span class="logo" aria-hidden="true">{% for value, _ in categories %}<i class="cat-{{ value }}" style="height: {{ [16, 12, 9, 13, 7][loop.index0] }}px; background: var(--c)"></i>{% endfor %}</span>
+      inboxish
+    </a>
+    <nav class="main" aria-label="Main">
+      {% for href, label in nav %}
+      <a href="{{ href }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% if read_only %}<span class="pill ro" title="No Gmail access: changes stay local">Read-only</span>{% endif %}
+    {% if demo %}<span class="pill demo" title="This dashboard is showing made-up demo data">Demo data</span>{% endif %}
+  </div>
+</header>
+<main class="container">
+  {% if read_only %}
+  <div class="banner info" role="note"><span class="icon" aria-hidden="true">i</span><div>{{ read_only_banner }}</div></div>
+  {% endif %}
+  {% if flash %}
+  <div class="banner {{ flash_kind }}" role="{{ 'alert' if flash_kind == 'error' else 'status' }}"><span class="icon" aria-hidden="true">{{ '!' if flash_kind == 'error' else '✓' }}</span><div>{{ flash }}</div></div>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

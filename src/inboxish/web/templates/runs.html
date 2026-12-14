@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Runs{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Runs</h1>
+    <p class="muted">Every triage, brief and digest run, newest first. Times in {{ config.timezone }}.</p>
+  </div>
+</div>
+{% if runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Kind</th><th>Started</th><th class="num">Took</th><th class="num">Processed</th><th class="num">Archived</th>
+        <th class="num">Drafted</th><th class="num">Learned</th><th class="num">LLM calls</th><th class="num">Cost</th><th class="num">Errors</th><th>Mode</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in runs %}
+      <tr>
+        <td>{{ r.kind }}</td>
+        <td class="nowrap">{{ r.started_at | localdt }}</td>
+        <td class="num nowrap">{% if r.finished_at %}{{ duration(r.started_at, r.finished_at) }}{% else %}<span class="status warn">unfinished</span>{% endif %}</td>
+        <td class="num">{{ r.processed }}</td>
+        <td class="num">{{ r.archived }}</td>
+        <td class="num">{{ r.drafted }}</td>
+        <td class="num">{{ r.corrections_learned }}</td>
+        <td class="num">{{ r.llm_calls }}</td>
+        <td class="num nowrap">${{ '%.4f' | format(r.cost_usd or 0) }}</td>
+        <td class="num">{% if r.errors %}<span class="status bad">{{ r.errors }}</span>{% else %}0{% endif %}</td>
+        <td class="nowrap">{% if r.dry_run %}<span class="status running">dry run</span>{% else %}<span class="muted small">live</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="table-wrap">{{ ui.empty("No runs yet", "Runs appear here after inboxish runs locally or on GitHub Actions.") }}</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Unsubscribe{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Unsubscribe candidates</h1>
+    <p class="muted">Newsletter and junk-ish senders with {{ config.unsubscribe.min_messages }}+ messages in the last {{ config.unsubscribe.window_days }} days. "Arrived unread" is the state when inboxish filed it, a hint you don't open them.</p>
+  </div>
+</div>
+{% if candidates %}
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Sender</th><th class="num">Messages</th><th class="num">Arrived unread</th><th>Last</th><th>Unsubscribe</th></tr></thead>
+    <tbody>
+    {% for c in candidates %}
+      <tr>
+        <td>
+          {% if c.sender_name %}<div>{{ c.sender_name }}</div>{% endif %}
+          <a class="small" href="https://mail.google.com/mail/u/0/#search/{{ quote('from:' ~ c.sender) }}" target="_blank" rel="noopener noreferrer" title="Show this sender's mail in Gmail">{{ c.sender }}</a>
+        </td>
+        <td class="num">{{ c.count }}</td>
+        <td class="num nowrap">{{ c.unread_count }} <span class="muted small">({{ (c.unread_count / c.count * 100) | round | int }}%)</span></td>
+        <td class="nowrap muted small">{{ c.last_date | localdt('date') }}</td>
+        <td class="nowrap">
+          {% if c.unsubscribe_url %}<a href="{{ c.unsubscribe_url }}" target="_blank" rel="noopener noreferrer nofollow">Unsubscribe ↗</a>
+          {% elif c.unsubscribe_mailto %}<a href="{{ c.unsubscribe_mailto }}">Unsubscribe by email</a>
+          {% else %}<span class="muted small">no link — block or filter in Gmail</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="muted small" style="margin-top: 10px">Links come from each sender's List-Unsubscribe header. Only follow the ones you recognise.</p>
+{% else %}
+<div class="table-wrap">{{ ui.empty("Nothing to unsubscribe from", "No newsletter or junk-ish sender has reached " ~ config.unsubscribe.min_messages ~ " messages in the last " ~ config.unsubscribe.window_days ~ " days.") }}</div>
+{% endif %}
+{% endblock %}

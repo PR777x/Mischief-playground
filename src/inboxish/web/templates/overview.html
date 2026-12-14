@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Overview{% endblock %}
+{% macro chart_svg(chart, variant) %}
+<svg class="chart {{ variant }}" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-labelledby="chart-title" preserveAspectRatio="xMidYMid meet">
+  {% for t in chart.ticks %}
+  <line class="{{ 'baseline' if loop.first else 'gridline' }}" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}"></line>
+  <text x="{{ chart.left - 7 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.v }}</text>
+  {% endfor %}
+  {% for b in chart.bars %}
+  <g class="day">
+    <title>{{ b.tip }}</title>
+    <rect class="hit" x="{{ b.slot_x }}" y="0" width="{{ b.slot_w }}" height="{{ chart.baseline }}" rx="4"></rect>
+    {% for s in b.segs %}
+    <rect class="seg cat-{{ s.cat }}" x="{{ b.x }}" y="{{ s.y }}" width="{{ b.w }}" height="{{ s.h }}" rx="2"></rect>
+    {% endfor %}
+    {% if b.show_label %}<text class="{{ 'today' if b.label == 'Today' else '' }}" x="{{ b.cx }}" y="{{ chart.label_y }}" text-anchor="middle">{{ b.label }}</text>{% endif %}
+  </g>
+  {% endfor %}
+</svg>
+{% endmacro %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Overview</h1>
+    <p class="muted">The last 7 days of triage, at a glance.</p>
+  </div>
+  <a class="button secondary" href="/messages">Review decisions</a>
+</div>
+
+<section class="grid cats" aria-label="Messages per category, last 7 days">
+  {% for c in cards %}
+  <a class="card cat-card cat-{{ c.cat }}" href="/messages?category={{ c.cat }}">
+    <div class="label"><span>{{ c.title }}</span>{% if week_total %}<span>{{ c.share }}%</span>{% endif %}</div>
+    <div class="value">{{ c.count }}</div>
+  </a>
+  {% endfor %}
+</section>
+
+<section class="grid stats">
+  <div class="card stat">
+    <div class="label">Processed</div>
+    <div class="value">{{ week_total }}</div>
+    <div class="sub">last 7 days · {{ all_total }} all time</div>
+  </div>
+  <div class="card stat">
+    <div class="label">Accuracy (rough)</div>
+    <div class="value">{% if accuracy is not none %}~{{ accuracy }}%{% else %}–{% endif %}</div>
+    <div class="sub">{{ c30 }} correction{{ '' if c30 == 1 else 's' }} of {{ n30 }} in 30 days · {{ corrections_total }} all time</div>
+  </div>
+  <div class="card stat">
+    <div class="label">Claude spend this month</div>
+    <div class="value">${{ '%.2f' | format(spend) }}</div>
+    <div class="sub">of ${{ '%.2f' | format(budget) }} budget{% if budget > 0 %} · {{ spend_pct | round | int }}%{% endif %}</div>
+    <div class="meter {{ 'bad' if spend_pct >= 95 else ('warn' if spend_pct >= 75 else '') }}" role="img" aria-label="{{ spend_pct | round | int }}% of monthly budget used"><span style="width: {{ '%.1f' | format(spend_pct) }}%"></span></div>
+  </div>
+  <div class="card stat">
+    <div class="label">Last run</div>
+    {% if last_run %}
+    <div class="value" style="font-size: 1.15rem; margin-top: 8px">{{ last_run.started_at | ago }}</div>
+    <div class="sub"><span class="status {{ run_status[0] }}">{{ run_status[1] }}</span> {{ last_run.kind }}{% if last_run.dry_run %} · dry run{% endif %} · {{ last_run.processed }} processed</div>
+    {% else %}
+    <div class="value" style="font-size: 1.15rem; margin-top: 8px">Never</div>
+    <div class="sub">Run <code>inboxish run</code> to triage your inbox.</div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="grid two">
+  <div class="card">
+    <div class="chart-head">
+      <h2 id="chart-title">Messages per day</h2>
+      <span class="muted small">last {{ chart.days }} days · {{ chart.grand_total }} messages · {{ config.timezone }}</span>
+    </div>
+    <ul class="legend" aria-label="Legend">
+      {% for value, title in categories %}
+      <li class="cat-{{ value }}"><span class="swatch" aria-hidden="true"></span>{{ title }} <b>{{ chart.totals[value] }}</b></li>
+      {% endfor %}
+    </ul>
+    {{ chart_svg(chart, "chart-wide") }}
+    {{ chart_svg(chart_small, "chart-narrow") }}
+    <details class="table-view">
+      <summary>Show as table</summary>
+      <div class="table-wrap" style="margin-top: 8px">
+        <table>
+          <thead><tr><th>Day</th>{% for value, title in categories %}<th class="num">{{ title }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+          <tbody>
+          {% for b in chart.bars | reverse %}
+            <tr><td class="nowrap">{{ b.date.strftime('%a') }} {{ b.date.day }} {{ b.date.strftime('%b') }}</td>{% for value, _ in categories %}<td class="num">{{ b.counts[value] }}</td>{% endfor %}<td class="num"><b>{{ b.total }}</b></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Auto-archive</h2>
+    <table class="kv">
+      <tbody>
+      {% for cat, on in archive_rows %}
+        <tr>
+          <td>{{ ui.badge(cat.value) }}</td>
+          <td>{% if on is none %}<span class="muted small">never</span>{% elif on %}<span class="status good">On</span>{% else %}<span class="muted">Off</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small" style="margin-top: 10px">
+      {% if any_archive %}Archiving only happens at ≥ {{ (config.triage.min_confidence_to_archive * 100) | round | int }}% confidence. {% endif %}
+      inboxish only labels mail until you turn archiving on. To skip the inbox for a category, set it in your config file, for example:
+    </p>
+    <pre>triage:
+  archive:
+    newsletter: true
+    receipt: false
+    junk: true
+  min_confidence_to_archive: {{ config.triage.min_confidence_to_archive }}</pre>
+    <p class="muted small" style="margin-top: 8px">Archived mail keeps its Inboxish label, so nothing is lost. "Needs me" is never archived.</p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Rules{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Rules</h1>
+    <p class="muted">Learned rules come from your corrections and win over everything except your config rules.</p>
+  </div>
+  <a class="button secondary" href="/rules/export.yaml">Export as YAML</a>
+</div>
+
+<section class="card" style="margin-bottom: 14px">
+  <h2>Add a rule</h2>
+  <form class="inline-form" method="post" action="/rules/add">
+    {{ ui.csrf_field() }}
+    <label class="sr-only" for="pattern">Sender address or domain</label>
+    <input id="pattern" type="text" name="pattern" value="{{ form_value }}" placeholder="jane@example.com or @example.com" required style="flex: 1 1 240px; max-width: 360px" autocomplete="off" spellcheck="false">
+    <span class="muted small">goes to</span>
+    <label class="sr-only" for="rule-cat">Category</label>
+    <select id="rule-cat" name="category">
+      {% for value, title in categories %}<option value="{{ value }}">{{ title }}</option>{% endfor %}
+    </select>
+    <button type="submit">Add rule</button>
+  </form>
+  <p class="muted small" style="margin: 8px 0 0">An address matches that sender only; <code>@example.com</code> or <code>example.com</code> matches everyone at that domain.</p>
+</section>
+
+<section style="margin-bottom: 22px">
+  <h2>Learned rules <span class="muted small">({{ learned | length }})</span></h2>
+  {% if learned %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Match</th><th>Category</th><th class="num">Hits</th><th>Source</th><th>Updated</th><th><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+      {% for r in learned %}
+        <tr>
+          <td><span class="muted small">{{ 'everyone @' if r.kind == 'domain' else ('sender' if r.kind == 'sender' else r.kind) }}</span> <code>{{ r.value }}</code></td>
+          <td>{{ ui.badge(r.category) }}</td>
+          <td class="num">{{ r.hits }}</td>
+          <td class="muted small">{{ r.source }}</td>
+          <td class="nowrap muted small">{{ r.updated_at | localdt }}</td>
+          <td class="num">
+            <form method="post" action="/rules/delete">
+              {{ ui.csrf_field() }}
+              <input type="hidden" name="key" value="{{ r.key }}">
+              <button class="danger small" type="submit" aria-label="Delete rule {{ r.key }}">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="table-wrap">{{ ui.empty("No learned rules yet", "Fix a decision (here or by moving the label in Gmail) and inboxish remembers the sender.") }}</div>
+  {% endif %}
+</section>
+
+<section class="grid two">
+  <div>
+    <h2>Rules from your config file <span class="muted small">({{ config_rules | length }})</span></h2>
+    {% if config_rules %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>When</th><th>Category</th></tr></thead>
+        <tbody>
+        {% for r in config_rules %}
+          <tr>
+            <td>{{ r.name or '—' }}</td>
+            <td class="small">
+              {% if r.from_ %}<div>from <code>{{ r.from_ }}</code></div>{% endif %}
+              {% if r.subject_contains %}<div>subject contains <code>{{ r.subject_contains }}</code></div>{% endif %}
+              {% if r.to %}<div>to <code>{{ r.to }}</code></div>{% endif %}
+              {% if r.body_contains %}<div>body contains <code>{{ r.body_contains }}</code></div>{% endif %}
+            </td>
+            <td>{{ ui.badge(r.category.value) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="table-wrap">{{ ui.empty("None", "Add rules under rules: in your config file, or export learned ones above.") }}</div>
+    {% endif %}
+    <p class="muted small" style="margin-top: 8px">Read-only here. Edit your config file to change these.</p>
+  </div>
+  <div>
+    <h2>VIP senders <span class="muted small">({{ vips | length }})</span></h2>
+    <div class="card">
+      {% if vips %}
+      <ul style="margin: 0; padding-left: 18px">{% for v in vips %}<li><code>{{ v }}</code></li>{% endfor %}</ul>
+      {% else %}
+      <p class="muted" style="margin: 0">No VIPs. Mail from addresses listed under <code>vip_senders:</code> always lands in Needs me.</p>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Drafts{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Drafts</h1>
+    <p class="muted">Replies Claude drafted for you. Nothing is ever sent — review and send them from Gmail.</p>
+  </div>
+  <a class="button secondary" href="{{ gmail_drafts_url }}" target="_blank" rel="noopener noreferrer">Open Gmail drafts ↗</a>
+</div>
+{% if drafts %}
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Drafted</th><th>Reply to</th><th>Original message</th><th>Draft</th></tr></thead>
+    <tbody>
+    {% for m, draft_id, created_at in drafts %}
+      <tr>
+        <td class="nowrap">{{ created_at | localdt }}</td>
+        <td>{% if m.sender_name %}{{ m.sender_name }}<br>{% endif %}<span class="muted small">{{ m.sender }}</span></td>
+        <td><a href="{{ m.gmail_url }}" target="_blank" rel="noopener noreferrer">{{ m.subject or '(no subject)' }} ↗</a>{% if m.summary %}<div class="muted small">{{ m.summary }}</div>{% endif %}</td>
+        <td class="nowrap"><a href="{{ gmail_drafts_url }}" target="_blank" rel="noopener noreferrer" title="Draft {{ draft_id }}">Review in Gmail ↗</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="table-wrap">{{ ui.empty("No drafts yet", "When a message needs a reply, inboxish can draft one in the same Gmail thread.") }}</div>
+{% endif %}
+{% endblock %}

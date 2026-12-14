@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Decisions{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Decisions</h1>
+    <p class="muted">What inboxish filed where. Wrong? Pick the right category and press Fix — it learns the sender.</p>
+  </div>
+</div>
+
+<div class="filters">
+  <nav class="chips" aria-label="Filter by category">
+    <a class="chip" href="{{ cat_url('') }}"{% if not category %} aria-current="true"{% endif %}>All <span class="n">{{ all_total }}</span></a>
+    {% for value, title in categories %}
+    <a class="chip cat-{{ value }}" href="{{ cat_url(value) }}"{% if category == value %} aria-current="true"{% endif %}><span class="swatch" aria-hidden="true"></span>{{ title }} <span class="n">{{ all_counts.get(value, 0) }}</span></a>
+    {% endfor %}
+  </nav>
+  <form class="search" method="get" action="/messages" role="search">
+    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+    <label class="sr-only" for="q">Search subject, sender or summary</label>
+    <input id="q" type="search" name="q" value="{{ search }}" placeholder="Search subject, sender, summary">
+    <button class="secondary" type="submit">Search</button>
+  </form>
+</div>
+
+{% if rows %}
+<ol class="msg-list" start="{{ offset + 1 }}">
+  {% for m in rows %}
+  <li class="msg" id="m-{{ m.id }}">
+    <div>
+      <div class="msg-top">
+        {{ ui.badge(m.effective_category.value) }}
+        {% if m.corrected_to %}<span class="corrected" title="You corrected this">Corrected · was {{ m.category.title }}</span>{% endif %}
+        <time datetime="{{ m.date.isoformat() }}">{{ m.date | localdt }}</time>
+      </div>
+      <a class="subject" href="{{ m.gmail_url }}" target="_blank" rel="noopener noreferrer">{{ m.subject or '(no subject)' }}<span class="ext" aria-hidden="true">↗</span><span class="sr-only"> (opens Gmail in a new tab)</span></a>
+      <div class="from">{% if m.sender_name %}<b>{{ m.sender_name }}</b> &lt;{{ m.sender }}&gt;{% else %}<b>{{ m.sender }}</b>{% endif %}</div>
+      {% if m.summary %}<p class="summary">{{ m.summary }}</p>{% endif %}
+      <div class="meta">
+        <span title="Classifier confidence">{{ (m.confidence * 100) | round | int }}% sure</span>
+        <span>via <span class="src" title="{{ m.reason }}">{{ m.source }}</span></span>
+        {% if m.needs_reply %}<span>needs a reply</span>{% endif %}
+        {% if m.archived %}<span>archived</span>{% endif %}
+        {% if m.drafted %}<span>reply drafted</span>{% endif %}
+        {% if m.deadlines %}<span>due {{ m.deadlines | map(attribute='due') | join(', ') }}</span>{% endif %}
+      </div>
+    </div>
+    <form class="fix" method="post" action="/messages/{{ m.id | urlencode }}/correct">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="back" value="{{ back }}">
+      <label class="sr-only" for="cat-{{ loop.index }}">Correct category</label>
+      <select id="cat-{{ loop.index }}" name="category">
+        {% for value, title in categories %}
+        <option value="{{ value }}"{% if value == m.effective_category.value %} selected{% endif %}>{{ title }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">Fix</button>
+    </form>
+  </li>
+  {% endfor %}
+</ol>
+<div class="pager">
+  <span>{% if prev_url %}<a href="{{ prev_url }}">← Newer</a>{% endif %}</span>
+  <span class="muted">{{ offset + 1 }}–{{ offset + rows | length }}</span>
+  <span>{% if next_url %}<a href="{{ next_url }}">Older →</a>{% endif %}</span>
+</div>
+{% else %}
+<div class="msg-list">
+  {% if search or category or offset %}
+  {{ ui.empty("Nothing matches", "Try another search or category.") }}
+  {% else %}
+  {{ ui.empty("No decisions yet", "Once inboxish has triaged some mail, every decision shows up here.") }}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
