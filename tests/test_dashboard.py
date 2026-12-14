@@ -411,7 +411,7 @@ def test_unsubscribe_candidates() -> None:
     assert promo["unsubscribe_url"] == "" and promo["unsubscribe_mailto"] == "mailto:stop@deals.example"
     assert set(big) == {
         "sender", "sender_name", "count", "unread_count", "unsubscribe_url", "unsubscribe_mailto", "last_date",
-        "per_month", "opened", "checked_total", "tag", "one_click", "score",
+        "per_month", "opened", "checked_total", "tag", "one_click", "score", "kept_at", "recheck",
     }
     assert big["per_month"] == 4 and big["opened"] is None and big["checked_total"] is None
 

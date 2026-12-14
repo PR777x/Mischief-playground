@@ -398,3 +398,92 @@ def test_dashboard_check_opens_button(store, mail):
     assert "Check what I open" in client.get("/unsubscribe").text
     checked = client.get("/unsubscribe?check=1").text
     assert "0 of 4" in checked and "Opened" in checked
+
+
+# ---------------------------------------------------------------- keep / top senders
+KEEP = "Inboxish/Keep"
+
+
+def test_keep_hides_sender_until_recheck(store):
+    from datetime import timedelta
+
+    from inboxish.insights import kept_senders
+
+    c = cfg(unsubscribe={"recheck_days": 180})
+    list(_seed(store, "big@shop.example", 10))
+    list(_seed(store, "other@shop.example", 5))
+    store.add_keep_mark("k1", "big@shop.example", when=NOW - timedelta(days=10))
+    assert [g["sender"] for g in unsubscribe_candidates(store, c, now=NOW)] == ["other@shop.example"]
+    assert kept_senders(store, c, now=NOW)[0]["due"] is False
+    # 6 months later it comes back first, marked "check again"
+    store.add_keep_mark("k1", "big@shop.example", when=NOW - timedelta(days=181))
+    out = unsubscribe_candidates(store, c, now=NOW)
+    assert [g["sender"] for g in out] == ["big@shop.example", "other@shop.example"]
+    assert out[0]["recheck"] is True and out[1]["recheck"] is False
+    assert kept_senders(store, c, now=NOW)[0]["due"] is True
+    # keeping it again (a newer mark) starts the clock over
+    store.add_keep_mark("k2", "big@shop.example", when=NOW - timedelta(days=1))
+    assert [g["sender"] for g in unsubscribe_candidates(store, c, now=NOW)] == ["other@shop.example"]
+
+
+def test_keep_label_set_in_gmail_is_picked_up_by_a_run(store, mail):
+    c = cfg()
+    msgs = [mail.add(e) for e in _seed(store, "big@shop.example", 4)]
+    mail.ensure_labels([KEEP])
+    mail.modify(msgs[0].id, add=[KEEP])
+    run(c, store, mail)
+    assert set(store.kept_senders()) == {"big@shop.example"}
+    assert unsubscribe_candidates(store, c, now=NOW) == []
+    mail.modify(msgs[0].id, remove=[KEEP])
+    run(c, store, mail)
+    assert store.kept_senders() == {}
+
+
+def test_dashboard_keep_and_undo(store, mail):
+    c = cfg()
+    for e in _seed(store, "big@shop.example", 4):
+        mail.add(e)
+    client, token, _ = _client(store, mail, c)
+    assert 'action="/senders/keep"' in client.get("/unsubscribe").text
+    r = client.post("/senders/keep", data={"csrf": token, "sender": "big@shop.example"}, follow_redirects=False)
+    assert r.status_code == 303 and "Keeping" in r.headers["location"]
+    assert sum(KEEP in m.labels for m in mail.messages.values()) == 1  # remembered in Gmail
+    page = client.get("/unsubscribe").text
+    assert "Kept senders" in page and 'action="/senders/unkeep"' in page
+    r = client.post("/senders/unkeep", data={"csrf": token, "sender": "big@shop.example"}, follow_redirects=False)
+    assert "suggested" in r.headers["location"]
+    assert not any(KEEP in m.labels for m in mail.messages.values()) and store.kept_senders() == {}
+    ro, ro_token, _ = _client(store, None, c)
+    r = ro.post("/senders/keep", data={"csrf": ro_token, "sender": "big@shop.example"}, follow_redirects=False)
+    assert "kind=error" in r.headers["location"]
+
+
+def test_top_senders_ranking_and_domains(store):
+    from inboxish.insights import top_senders
+
+    c = cfg(vip_senders=["mom@family.example"])
+    list(_seed(store, "a@shop.example", 6))
+    list(_seed(store, "b@shop.example", 3))
+    list(_seed(store, "mom@family.example", 4))
+    rows = top_senders(store, c, days=90, now=NOW)
+    assert [r["key"] for r in rows] == ["a@shop.example", "mom@family.example", "b@shop.example"]
+    assert rows[0]["count"] == 6 and rows[0]["per_month"] == 2.0 and rows[1]["vip"] is True
+    by_domain = top_senders(store, c, days=90, by="domain", now=NOW)
+    assert by_domain[0]["key"] == "shop.example" and by_domain[0]["count"] == 9
+    assert by_domain[0]["senders"] == ["a@shop.example", "b@shop.example"]
+
+
+def test_dashboard_top_senders_page_and_back_redirect(store, mail):
+    c = cfg()
+    for e in _seed(store, "big@shop.example", 4):
+        mail.add(e)
+    client, token, _ = _client(store, mail, c)
+    page = client.get("/senders?days=90&by=sender").text
+    assert "Top senders" in page and "big@shop.example" in page and 'name="back" value="/senders?days=90&amp;by=sender"' in page
+    assert "shop.example" in client.get("/senders?by=domain").text
+    assert client.get("/senders?days=abc").status_code == 200
+    r = client.post("/senders/mute", data={"csrf": token, "sender": "big@shop.example", "back": "/senders?days=90&by=sender"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/senders?days=90&by=sender&flash=")
+    # anything else falls back to the unsubscribe page (no open redirect)
+    r = client.post("/senders/unmute", data={"csrf": token, "sender": "big@shop.example", "back": "https://evil.example/"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/unsubscribe?")

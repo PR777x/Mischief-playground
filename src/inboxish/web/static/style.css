@@ -283,3 +283,5 @@ button.small, .button.small { min-height: 30px; padding: 4px 10px; font-size: 0.
 .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .actions form { margin: 0; }
 table.unsub .tag-pill { margin-left: 6px; }
+
+.recheck { margin-top: 4px; color: var(--warn); }

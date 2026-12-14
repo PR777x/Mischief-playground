@@ -100,6 +100,8 @@ unsubscribe:
   max_suggestions: 15       # how many to list in the weekly digest
   check_opens: true         # ask Gmail how many of each sender's emails you opened
   keep: []                  # never suggest these, e.g. ["@nytimes.com", "news@example.com"]
+  recheck_days: 180         # senders you press Keep on (or label Inboxish/Keep) come back
+                            # marked "Check again" after this many days
 
 # Mute: put the label "Inboxish/Mute" on any email (the Gmail app works too) and
 # that sender's mail skips your inbox from then on. Remove the label to undo.

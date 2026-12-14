@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from .classify.rules import classify_by_rules
 from .classify.tags import keyword_tags, merge_tags
-from .cleanup import apply_mute, can_mute, sweep_sender, sync_mutes
+from .cleanup import apply_mute, can_mute, sweep_sender, sync_keeps, sync_mutes
 from .config import Config
 from .extract import extract_package
 from .llm import LLM
@@ -62,6 +62,7 @@ class Pipeline:
                 self._color_labels()
             stats.corrections_learned = self.learn_from_feedback()
             newly_muted = self._update_mutes()
+            sync_keeps(self.mail, self.store, self.config, dry_run=self.dry_run)
             emails = self._fetch_new(stats)
             if emails:
                 classifications = self._classify(emails, stats)

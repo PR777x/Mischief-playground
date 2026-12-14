@@ -98,6 +98,14 @@ CREATE TABLE IF NOT EXISTS mute_marks (
     seen_at TEXT NOT NULL
 );
 
+-- Messages you put the Keep label on: that sender stays off the unsubscribe
+-- list until recheck_days after the newest mark was first seen.
+CREATE TABLE IF NOT EXISTS keep_marks (
+    message_id TEXT PRIMARY KEY,
+    sender TEXT NOT NULL,
+    seen_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -116,6 +124,11 @@ def _iso(dt: datetime) -> str:
         return dt.astimezone(timezone.utc).isoformat()
     except (OverflowError, ValueError):  # e.g. year 1 or 9999 with an offset
         return (datetime.min if dt.year < 1000 else datetime.max).replace(tzinfo=timezone.utc).isoformat()
+
+
+def _parse_iso(value: str) -> datetime:
+    dt = datetime.fromisoformat(value)
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 @dataclass
@@ -371,6 +384,40 @@ class Store:
             "SELECT sender, COUNT(*) AS marks, MIN(seen_at) AS since FROM mute_marks GROUP BY sender ORDER BY since DESC"
         )
         return [dict(r) for r in rows]
+
+    # ---- keeps ------------------------------------------------------------
+    def keep_marks(self) -> dict[str, str]:
+        return {r["message_id"]: r["sender"] for r in self.conn.execute("SELECT message_id, sender FROM keep_marks")}
+
+    def set_keep_marks(self, marks: dict[str, str]) -> None:
+        """Replace the marks with exactly these {message id: sender}; marks already
+        known keep the time they were first seen."""
+        with self.tx() as c:
+            c.execute(
+                f"DELETE FROM keep_marks WHERE message_id NOT IN ({','.join('?' * len(marks))})" if marks else "DELETE FROM keep_marks",
+                list(marks),
+            )
+            for mid, sender in marks.items():
+                c.execute(
+                    "INSERT OR IGNORE INTO keep_marks(message_id, sender, seen_at) VALUES(?,?,?)",
+                    (mid, sender.lower(), _iso(utcnow())),
+                )
+
+    def add_keep_mark(self, msg_id: str, sender: str, when: datetime | None = None) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO keep_marks(message_id, sender, seen_at) VALUES(?,?,?)",
+                (msg_id, sender.lower(), _iso(when or utcnow())),
+            )
+
+    def remove_keep(self, sender: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM keep_marks WHERE sender=?", (sender.lower(),))
+
+    def kept_senders(self) -> dict[str, datetime]:
+        """{sender: when you last chose to keep them}."""
+        rows = self.conn.execute("SELECT sender, MAX(seen_at) AS kept_at FROM keep_marks GROUP BY sender")
+        return {r["sender"]: _parse_iso(r["kept_at"]) for r in rows}
 
     def drafts(self, limit: int = 100) -> list[tuple[StoredMessage, str, str]]:
         rows = self.conn.execute(

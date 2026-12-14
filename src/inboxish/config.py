@@ -62,6 +62,7 @@ DEFAULT_LABEL_COLORS: dict[str, tuple[str, str]] = {
     "brief": ("#8e63ce", "#ffffff"),
     "drafted": ("#ffad47", "#ffffff"),
     "mute": ("#666666", "#ffffff"),
+    "keep": ("#43d692", "#ffffff"),
     "purchases": ("#a0eac9", "#0b804b"),
     "deliveries": ("#ffd6a2", "#a46a21"),
     "tickets & events": ("#fbc8d9", "#b65775"),
@@ -392,6 +393,9 @@ class UnsubscribeConfig(BaseModel):
     check_opens: bool = True
     # Never suggest these: addresses or @domains (wildcards allowed).
     keep: list[str] = Field(default_factory=list)
+    # Senders you press "Keep" on (or whose email you give the Inboxish/Keep
+    # label) leave the list, and come back marked "Check again" after this many days.
+    recheck_days: int = Field(default=180, ge=1)
 
     @field_validator("keep", mode="before")
     @classmethod
@@ -458,7 +462,7 @@ class Config(BaseModel):
 
     @model_validator(mode="after")
     def _check_tag_names(self):
-        reserved = {t.lower() for t in CATEGORY_TITLE_SET} | {"brief", "drafted", "mute"}
+        reserved = {t.lower() for t in CATEGORY_TITLE_SET} | {"brief", "drafted", "mute", "keep"}
         seen: set[str] = set()
         for t in self.tags:
             low = t.name.lower()
@@ -517,6 +521,10 @@ class Config(BaseModel):
         return f"{self.labels.prefix}/Mute"
 
     @property
+    def keep_label(self) -> str:
+        return f"{self.labels.prefix}/Keep"
+
+    @property
     def active_tags(self) -> list[Tag]:
         mine = {t.name.lower() for t in self.tags}
         base = [Tag.model_validate(d) for d in DEFAULT_TAGS if d["name"].lower() not in mine] if self.default_tags else []
@@ -534,7 +542,7 @@ class Config(BaseModel):
         return (
             self.category_labels
             + [self.tag_label(t.name) for t in self.active_tags]
-            + [self.brief_label, self.drafted_label, self.mute_label]
+            + [self.brief_label, self.drafted_label, self.mute_label, self.keep_label]
         )
 
     def archive_tag(self, tags: list[str]) -> bool:
@@ -551,7 +559,7 @@ class Config(BaseModel):
         out: dict[str, tuple[str, str]] = {}
         forced: set[str] = set()
         custom = self.labels.custom_colors
-        short = [c.title for c in Category] + ["Brief", "Drafted", "Mute"] + [t.name for t in self.active_tags]
+        short = [c.title for c in Category] + ["Brief", "Drafted", "Mute", "Keep"] + [t.name for t in self.active_tags]
         cycle = 0
         for name in short:
             key = name.lower()

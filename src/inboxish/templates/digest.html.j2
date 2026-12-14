@@ -44,12 +44,13 @@
   {% for u in d.unsubscribe %}
   <div style="margin:8px 0;font-size:14px;line-height:1.45;">
     <strong>{{ u.sender_name or u.sender }}</strong>{% if u.tag %} <span style="font-size:12px;color:#475467;background:#f2f4f7;border-radius:10px;padding:1px 7px;">{{ u.tag }}</span>{% endif %}<br>
+    {% if u.recheck %}<span style="color:#b54708;font-weight:600;">Check again: you kept this one a while ago. Still want it?</span><br>{% endif %}
     <span style="color:#667085;">~{{ u.per_month }}/month{% if u.checked_total %} · opened {{ u.opened }} of {{ u.checked_total }}{% endif %}</span>
     {% if u.unsubscribe_url %} · <a href="{{ u.unsubscribe_url }}" style="color:#b42318;text-decoration:none;font-weight:600;">Unsubscribe</a>{% elif u.unsubscribe_mailto %} · <a href="{{ u.unsubscribe_mailto }}" style="color:#b42318;text-decoration:none;font-weight:600;">Unsubscribe by email</a>{% endif %}
     · <a href="https://mail.google.com/mail/u/0/#search/{{ ('from:' ~ u.sender)|urlencode }}" style="color:#175cd3;text-decoration:none;">Clear out</a>
   </div>
   {% endfor %}
-  <div style="font-size:13px;color:#667085;margin:12px 0 0 0;background:#f9fafb;border-radius:8px;padding:10px 12px;"><strong>Can't unsubscribe?</strong> Mute them instead: put the label <em>{{ config.mute_label }}</em> on any one of their emails (works in the Gmail app). Their mail then skips your inbox{% if config.mute.action == 'trash' %} and goes to Trash{% endif %}. Remove the label to undo.</div>
+  <div style="font-size:13px;color:#667085;margin:12px 0 0 0;background:#f9fafb;border-radius:8px;padding:10px 12px;"><strong>Can't unsubscribe?</strong> Mute them instead: put the label <em>{{ config.mute_label }}</em> on any one of their emails (works in the Gmail app). Their mail then skips your inbox{% if config.mute.action == 'trash' %} and goes to Trash{% endif %}. Remove the label to undo. <strong>Want to keep one?</strong> Put the label <em>{{ config.keep_label }}</em> on one of their emails and it won't be suggested again for {{ config.unsubscribe.recheck_days }} days.</div>
 </td></tr>
 {% endif %}
 

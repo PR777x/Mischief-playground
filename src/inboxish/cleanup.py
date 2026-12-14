@@ -7,6 +7,10 @@ if you chose that), and clears what's already there. Take the label off every
 email that has it and the sender is unmuted.
 
 Nothing is ever deleted outright: Trash keeps mail for 30 days.
+
+"Keep" works the same way with the "Inboxish/Keep" label: a sender you chose
+to keep is left off the unsubscribe suggestions, and comes back marked "Check
+again" after ``unsubscribe.recheck_days``.
 """
 
 from __future__ import annotations
@@ -79,15 +83,13 @@ def trash_sender(mail: MailProvider, sender: str, limit: int = SWEEP_LIMIT) -> i
     return done
 
 
-def sync_mutes(mail: MailProvider, store: Store, config: Config, dry_run: bool = False) -> set[str]:
-    """Read which emails carry the Mute label, update the muted senders, and
-    return senders muted since last time."""
+def _read_marks(mail: MailProvider, store: Store, label: str, before: dict[str, str]) -> dict[str, str] | None:
+    """{message id: sender} for every email carrying ``label``; None if Gmail can't be asked."""
     try:
-        ids = mail.list_ids_with_label(config.mute_label, 36500, max_results=2000)
+        ids = mail.list_ids_with_label(label, 36500, max_results=2000)
     except Exception as e:
-        log.warning("could not read the Mute label: %s", type(e).__name__)
-        return set()
-    before = store.mute_marks()
+        log.warning("could not read a label: %s", type(e).__name__)
+        return None
     marks: dict[str, str] = {}
     for mid in ids:
         sender = before.get(mid)
@@ -99,16 +101,34 @@ def sync_mutes(mail: MailProvider, store: Store, config: Config, dry_run: bool =
                 try:
                     sender = mail.get_message(mid).sender
                 except Exception as e:
-                    log.warning("could not read a muted message: %s", type(e).__name__)
+                    log.warning("could not read a labeled message: %s", type(e).__name__)
                     continue
         if sender:
             marks[mid] = sender.lower()
+    return marks
+
+
+def sync_mutes(mail: MailProvider, store: Store, config: Config, dry_run: bool = False) -> set[str]:
+    """Read which emails carry the Mute label, update the muted senders, and
+    return senders muted since last time."""
+    before = store.mute_marks()
+    marks = _read_marks(mail, store, config.mute_label, before)
+    if marks is None:
+        return set()
     newly = set(marks.values()) - set(before.values())
     if not dry_run:
         store.set_mute_marks(marks)
     if newly:
         log.info("%d sender(s) newly muted", len(newly))
     return newly
+
+
+def sync_keeps(mail: MailProvider, store: Store, config: Config, dry_run: bool = False) -> None:
+    """Read which emails carry the Keep label: those senders stay off the
+    unsubscribe list until it's time to check again."""
+    marks = _read_marks(mail, store, config.keep_label, store.keep_marks())
+    if marks is not None and not dry_run:
+        store.set_keep_marks(marks)
 
 
 def mute_sender(mail: MailProvider, store: Store, config: Config, sender: str) -> int:
@@ -148,4 +168,47 @@ def unmute_sender(mail: MailProvider, store: Store, config: Config, sender: str)
         except Exception as e:
             log.warning("could not unmute a message: %s", type(e).__name__)
     store.remove_mute(addr)
+    return len(marked)
+
+
+def keep_sender(mail: MailProvider, store: Store, config: Config, sender: str) -> None:
+    """Keep from the dashboard ("don't suggest unsubscribing"): put the Keep label
+    on the sender's newest email that doesn't have it yet, so the time you chose
+    is remembered (pressing Keep again later starts the clock over)."""
+    addr = safe_address(sender)
+    if addr is None:
+        raise ValueError("not a plain email address")
+    ids = mail.search_ids(f"from:{addr}", 25)
+    if not ids:
+        raise LookupError("no email from this sender was found in Gmail")
+    marked = store.keep_marks()
+    target = next((m for m in ids if m not in marked), None)
+    mail.ensure_labels([config.keep_label])
+    if target is None:  # every recent email is already marked: re-mark the newest
+        target = ids[0]
+        mail.modify(target, remove=[config.keep_label])
+    mail.modify(target, add=[config.keep_label])
+    store.add_keep_mark(target, addr)
+
+
+def unkeep_sender(mail: MailProvider, store: Store, config: Config, sender: str) -> int:
+    """Take the Keep label off every email from this sender."""
+    addr = safe_address(sender)
+    if addr is None:
+        raise ValueError("not a plain email address")
+    marked = [m for m, s in store.keep_marks().items() if s == addr]
+    try:
+        marked += [
+            mid
+            for mid in mail.list_ids_with_label(config.keep_label, 36500, max_results=2000)
+            if mid not in marked and mail.get_message(mid).sender == addr
+        ]
+    except Exception as e:
+        log.warning("could not list kept messages: %s", type(e).__name__)
+    for mid in marked:
+        try:
+            mail.modify(mid, remove=[config.keep_label])
+        except Exception as e:
+            log.warning("could not un-keep a message: %s", type(e).__name__)
+    store.remove_keep(addr)
     return len(marked)

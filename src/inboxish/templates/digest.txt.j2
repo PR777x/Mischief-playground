@@ -17,10 +17,11 @@ WORTH YOUR TIME
 CUT YOUR INBOX BY ~{{ d.unsubscribe_savings }} EMAILS A MONTH
 Your noisiest senders, the ones you open least first.
 {% for u in d.unsubscribe %}
-- {{ u.sender_name or u.sender }}{% if u.tag %} [{{ u.tag }}]{% endif %}: ~{{ u.per_month }}/month{% if u.checked_total %}, opened {{ u.opened }} of {{ u.checked_total }}{% endif %}{% if u.unsubscribe_url %} - {{ u.unsubscribe_url }}{% elif u.unsubscribe_mailto %} - {{ u.unsubscribe_mailto }}{% endif %}
+- {% if u.recheck %}[CHECK AGAIN] {% endif %}{{ u.sender_name or u.sender }}{% if u.tag %} [{{ u.tag }}]{% endif %}: ~{{ u.per_month }}/month{% if u.checked_total %}, opened {{ u.opened }} of {{ u.checked_total }}{% endif %}{% if u.unsubscribe_url %} - {{ u.unsubscribe_url }}{% elif u.unsubscribe_mailto %} - {{ u.unsubscribe_mailto }}{% endif %}
 
 {% endfor %}
 Can't unsubscribe? Put the label {{ config.mute_label }} on one of their emails and their mail will skip your inbox.
+Want to keep one? Put the label {{ config.keep_label }} on one of their emails and it won't be suggested again for {{ config.unsubscribe.recheck_days }} days.
 {% endif %}
 {% if d.groups %}
 

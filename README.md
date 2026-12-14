@@ -46,8 +46,10 @@ Calendar APIs, and typically **$1-5/month** of Claude usage with a hard cap you 
 - **Colored labels:** inboxish's labels get colors (red for *Needs me*, light tints for
   topic tags). Colors you pick in Gmail are kept.
 - **Local dashboard:** every decision with one-click fixes, learned rules, drafts,
-  runs and spend, plus an unsubscribe page with one-click Unsubscribe, Mute and
-  Delete all buttons. It runs on `127.0.0.1` only.
+  runs and spend, plus an unsubscribe page with one-click Unsubscribe, Keep, Mute and
+  Delete all buttons, and a Top senders page (by sender or by company) to see who
+  emails you most. *Keep* takes a sender off the suggestions and asks again after
+  6 months. It runs on `127.0.0.1` only.
 - **Cheap by design:** your rules and the built-in heuristics handle most mail for
   free. Only uncertain mail goes to Claude, in batches, on the cheapest model, under
   a monthly budget cap.

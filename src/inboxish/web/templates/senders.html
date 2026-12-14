@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Top senders{% endblock %}
+{% macro hidden(sender) -%}{{ ui.csrf_field() }}<input type="hidden" name="sender" value="{{ sender }}"><input type="hidden" name="back" value="{{ back }}">{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Top senders</h1>
+    <p class="muted">Who emails you the most, across every category.{% if rows %} These {{ rows|length }} account for <strong>{{ rows | sum(attribute='count') }}</strong> of the {{ total }} emails inboxish sorted in this period.{% endif %}</p>
+  </div>
+</div>
+
+<div class="filters">
+  <nav class="chips" aria-label="Time period">
+    {% for d in windows %}
+    <a class="chip" href="/senders?days={{ d }}&amp;by={{ by }}"{% if d == days %} aria-current="true"{% endif %}>{% if d == 3650 %}All time{% elif d == 365 %}Last year{% else %}Last {{ d }} days{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <nav class="chips" aria-label="Group by">
+    <a class="chip" href="/senders?days={{ days }}&amp;by=sender"{% if by == 'sender' %} aria-current="true"{% endif %}>By sender</a>
+    <a class="chip" href="/senders?days={{ days }}&amp;by=domain"{% if by == 'domain' %} aria-current="true"{% endif %}>By company</a>
+  </nav>
+</div>
+
+{% if rows %}
+<div class="table-wrap">
+  <table class="unsub senders">
+    <thead><tr><th class="num">#</th><th>{% if by == 'domain' %}Company{% else %}Sender{% endif %}</th><th class="num">Emails</th><th class="num">A month</th><th class="num">Arrived unread</th><th>Usually</th><th>Last</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set search = ('from:' ~ r.key) %}
+      <tr>
+        <td class="num muted">{{ loop.index }}</td>
+        <td>
+          {% if r.sender_name %}<div>{{ r.sender_name }}</div>{% endif %}
+          <a class="small" href="https://mail.google.com/mail/u/0/#search/{{ quote(search) }}" target="_blank" rel="noopener noreferrer" title="Show this mail in Gmail">{{ r.key }}</a>
+          {% if by == 'domain' and r.senders|length > 1 %}<span class="muted small">({{ r.senders|length }} addresses)</span>{% endif %}
+          {% if r.vip %}<span class="tag-pill">VIP</span>{% endif %}
+          {% if r.muted %}<span class="tag-pill">Muted</span>{% endif %}
+          {% if r.kept %}<span class="tag-pill">Kept</span>{% endif %}
+        </td>
+        <td class="num">{{ r.count }}</td>
+        <td class="num">{{ r.per_month }}</td>
+        <td class="num nowrap">{{ (r.unread_count / r.count * 100) | round | int }}%</td>
+        <td class="nowrap">{{ ui.badge(r.category) }}{% if r.tag %}<div class="muted small">{{ r.tag }}</div>{% endif %}</td>
+        <td class="nowrap muted small">{{ r.last_date | localdt('date') }}</td>
+        <td>
+          {% if by == 'sender' %}
+          <div class="actions">
+          {% if r.one_click and not r.vip %}
+            <form method="post" action="/unsubscribe/one-click">{{ hidden(r.key) }}<button class="small" type="submit" title="Unsubscribes right now, the way Gmail's own button does">Unsubscribe</button></form>
+          {% elif r.unsubscribe_url and not r.vip %}<a class="button small secondary" href="{{ r.unsubscribe_url }}" target="_blank" rel="noopener noreferrer nofollow">Unsubscribe ↗</a>
+          {% endif %}
+          {% if not read_only and not r.vip %}
+            {% if r.muted %}
+            <form method="post" action="/senders/unmute">{{ hidden(r.key) }}<button class="small secondary" type="submit">Unmute</button></form>
+            {% else %}
+            <form method="post" action="/senders/mute">{{ hidden(r.key) }}<button class="small secondary" type="submit" title="Their mail skips your inbox from now on; what's there now is cleared">Mute</button></form>
+            {% endif %}
+            {% if not r.kept and r.unsubscribe_url %}
+            <form method="post" action="/senders/keep">{{ hidden(r.key) }}<button class="small secondary" type="submit" title="You want this mail: stop suggesting to unsubscribe (asks again in {{ config.unsubscribe.recheck_days }} days)">Keep</button></form>
+            {% endif %}
+            <form method="post" action="/senders/trash" class="confirm" data-confirm="Move all email from {{ r.key }} to Trash? Gmail keeps Trash for 30 days.">{{ hidden(r.key) }}<button class="small danger" type="submit">Delete all</button></form>
+          {% endif %}
+          </div>
+          {% else %}
+          <a class="small" href="/senders?days={{ days }}&amp;by=sender">See addresses</a>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="muted small" style="margin-top: 10px">
+  Counts cover the mail inboxish has sorted (run a history backfill to include older mail).
+  <strong>Mute</strong> sends their mail straight to {% if config.mute.action == 'trash' %}Trash{% else %}the archive{% endif %}; <strong>Keep</strong> takes them off the unsubscribe suggestions; <strong>Delete all</strong> moves their emails to Trash, which Gmail empties after 30 days.
+  {% if read_only %}Mute, Keep and Delete all need the dashboard to be connected to Gmail.{% endif %}
+</p>
+{% else %}
+<div class="table-wrap">{{ ui.empty("No mail in this period", "Nothing sorted in the chosen time period yet.") }}</div>
+{% endif %}
+<script src="/static/confirm.js" defer></script>
+{% endblock %}

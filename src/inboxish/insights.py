@@ -54,7 +54,9 @@ def unsubscribe_candidates(
     Looks at messages from the last ``config.unsubscribe.window_days`` days whose
     effective category (after corrections) is newsletter or junk, groups them by
     sender and keeps senders with at least ``config.unsubscribe.min_messages``
-    messages. Senders you muted or listed in ``unsubscribe.keep`` are left out.
+    messages. Senders you muted or listed in ``unsubscribe.keep`` are left out,
+    and so are senders you chose to Keep, until ``unsubscribe.recheck_days``
+    later: then they come back first, marked ``recheck`` ("check again").
 
     With ``mail`` (and ``check_opens``), Gmail is asked how many of each top
     sender's emails are still unread, so "opened 0 of 18" is the live state. The
@@ -62,13 +64,16 @@ def unsubscribe_candidates(
 
     Returns dicts with keys: sender, sender_name, count, per_month, unread_count,
     opened, checked_total (None if Gmail wasn't asked), tag, one_click,
-    unsubscribe_url, unsubscribe_mailto, last_date (aware datetime), score.
+    unsubscribe_url, unsubscribe_mailto, last_date (aware datetime), score,
+    recheck (bool) and kept_at (when you last kept them, or None).
     """
     now = now or datetime.now(timezone.utc)
     ucfg = config.unsubscribe
     since = now - timedelta(days=ucfg.window_days)
     wanted = {Category.NEWSLETTER, Category.JUNK}
     muted = store.muted_senders()
+    kept = store.kept_senders()
+    recheck_before = now - timedelta(days=ucfg.recheck_days)
     groups: dict[str, dict] = {}
     tag_counts: dict[str, Counter] = {}
     # messages() is newest first, so the first message seen per sender is the latest.
@@ -76,6 +81,8 @@ def unsubscribe_candidates(
         if m.effective_category not in wanted or m.date > now:
             continue
         if m.sender in muted or ucfg.keeps(m.sender):
+            continue
+        if m.sender in kept and kept[m.sender] > recheck_before:
             continue
         g = groups.get(m.sender)
         if g is None:
@@ -91,6 +98,8 @@ def unsubscribe_candidates(
                 "unsubscribe_url": "",
                 "unsubscribe_mailto": "",
                 "last_date": m.date,
+                "kept_at": kept.get(m.sender),
+                "recheck": m.sender in kept,
             }
         g["count"] += 1
         if m.unread_at_classify:
@@ -122,7 +131,89 @@ def unsubscribe_candidates(
 
     for g in out:
         g["score"] = _score(g)
-    out.sort(key=lambda g: (-g["score"], -g["count"], -g["last_date"].timestamp(), g["sender"]))
+    out.sort(key=lambda g: (not g["recheck"], -g["score"], -g["count"], -g["last_date"].timestamp(), g["sender"]))
+    return out
+
+
+def kept_senders(store: Store, config: Config, now: datetime | None = None) -> list[dict]:
+    """Senders you chose to Keep, newest first: sender, kept_at, recheck_on, due."""
+    now = now or datetime.now(timezone.utc)
+    days = timedelta(days=config.unsubscribe.recheck_days)
+    out = [
+        {"sender": s, "kept_at": t, "recheck_on": t + days, "due": t + days <= now}
+        for s, t in store.kept_senders().items()
+    ]
+    out.sort(key=lambda k: (-k["kept_at"].timestamp(), k["sender"]))
+    return out
+
+
+def top_senders(
+    store: Store,
+    config: Config,
+    days: int = 90,
+    by: str = "sender",
+    limit: int = 50,
+    now: datetime | None = None,
+) -> list[dict]:
+    """Who emails you the most in the last ``days`` days (every category).
+
+    ``by`` is "sender" (one row per address) or "domain" (one row per company).
+    Returns dicts with keys: key, sender_name, count, per_month, unread_count,
+    category (most common), tag (most common), last_date, senders (addresses
+    seen), unsubscribe_url, unsubscribe_mailto, one_click, muted, kept, vip.
+    """
+    now = now or datetime.now(timezone.utc)
+    days = max(1, int(days))
+    since = now - timedelta(days=days)
+    muted = store.muted_senders()
+    kept = store.kept_senders()
+    groups: dict[str, dict] = {}
+    cats: dict[str, Counter] = {}
+    tags: dict[str, Counter] = {}
+    for m in store.messages(since=since, limit=1_000_000):
+        if m.date > now:
+            continue
+        key = (m.sender.rsplit("@", 1)[-1] if by == "domain" else m.sender) or m.sender
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = {
+                "key": key,
+                "sender_name": m.sender_name,
+                "count": 0,
+                "unread_count": 0,
+                "last_date": m.date,
+                "senders": set(),
+                "unsubscribe_url": "",
+                "unsubscribe_mailto": "",
+                "one_click": False,
+            }
+        g["count"] += 1
+        g["senders"].add(m.sender)
+        if m.unread_at_classify:
+            g["unread_count"] += 1
+        if not g["sender_name"] and m.sender_name:
+            g["sender_name"] = m.sender_name
+        if m.date > g["last_date"]:
+            g["last_date"] = m.date
+        cats.setdefault(key, Counter())[m.effective_category.value] += 1
+        tags.setdefault(key, Counter()).update(m.tags)
+        if m.list_unsubscribe and not g["unsubscribe_url"]:
+            url, mailto = parse_list_unsubscribe(m.list_unsubscribe)
+            if url:
+                g["unsubscribe_url"] = url
+                g["one_click"] = bool(m.one_click) and url.lower().startswith("https://")
+            g["unsubscribe_mailto"] = g["unsubscribe_mailto"] or mailto
+    out = sorted(groups.values(), key=lambda g: (-g["count"], -g["last_date"].timestamp(), g["key"]))[: max(1, limit)]
+    for g in out:
+        g["per_month"] = round(g["count"] * 30 / days, 1)
+        g["category"] = cats[g["key"]].most_common(1)[0][0]
+        common = tags.get(g["key"], Counter()).most_common(1)
+        g["tag"] = common[0][0] if common else ""
+        addrs = g["senders"]
+        g["muted"] = bool(addrs) and addrs <= muted
+        g["kept"] = any(a in kept for a in addrs)
+        g["vip"] = any(config.is_vip(a) for a in addrs)
+        g["senders"] = sorted(addrs)
     return out
 
 
