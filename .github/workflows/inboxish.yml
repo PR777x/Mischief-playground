@@ -213,7 +213,7 @@ jobs:
 
       - name: Prune old state caches
         # Each run saves a small new cache entry; keep only the 5 newest.
-        if: github.event_name == 'schedule' && always()
+        if: always() && inputs.dry_run != true
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
