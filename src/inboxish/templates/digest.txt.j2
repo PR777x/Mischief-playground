@@ -12,6 +12,16 @@ WORTH YOUR TIME
   {{ h.why_it_matters }}
 {% endfor %}
 {% endif %}
+{% if d.unsubscribe %}
+
+CUT YOUR INBOX BY ~{{ d.unsubscribe_savings }} EMAILS A MONTH
+Your noisiest senders, the ones you open least first.
+{% for u in d.unsubscribe %}
+- {{ u.sender_name or u.sender }}{% if u.tag %} [{{ u.tag }}]{% endif %}: ~{{ u.per_month }}/month{% if u.checked_total %}, opened {{ u.opened }} of {{ u.checked_total }}{% endif %}{% if u.unsubscribe_url %} - {{ u.unsubscribe_url }}{% elif u.unsubscribe_mailto %} - {{ u.unsubscribe_mailto }}{% endif %}
+
+{% endfor %}
+Can't unsubscribe? Put the label {{ config.mute_label }} on one of their emails and their mail will skip your inbox.
+{% endif %}
 {% if d.groups %}
 
 EVERYTHING, BY SENDER
@@ -20,13 +30,5 @@ EVERYTHING, BY SENDER
 {% for m in g.messages[:6] %}
   - {{ m.subject or '(no subject)' }}
 {% endfor %}
-{% endfor %}
-{% endif %}
-{% if d.unsubscribe %}
-
-CONSIDER UNSUBSCRIBING
-{% for u in d.unsubscribe %}
-- {{ u.sender_name or u.sender }}: {{ u.count }} emails, {{ u.unread_count }} arrived unread{% if u.unsubscribe_url %} - {{ u.unsubscribe_url }}{% elif u.unsubscribe_mailto %} - {{ u.unsubscribe_mailto }}{% endif %}
-
 {% endfor %}
 {% endif %}

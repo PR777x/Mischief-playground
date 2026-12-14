@@ -272,6 +272,7 @@ class GmailProvider:
         self._address: str | None = None
         self._name_to_id: dict[str, str] | None = None
         self._id_to_name: dict[str, str] = {}
+        self._colors: dict[str, tuple[str, str] | None] = {}
         self._unresolvable: set[str] = set()  # label ids not in labels.list (don't refetch)
 
     # ---- plumbing -----------------------------------------------------------
@@ -287,11 +288,16 @@ class GmailProvider:
         resp = self._exec(self._users.labels().list(userId="me"))
         name_to_id: dict[str, str] = {}
         id_to_name: dict[str, str] = {}
+        colors: dict[str, tuple[str, str] | None] = {}
         for lab in resp.get("labels", []) or []:
             lid, name = lab.get("id"), lab.get("name")
             if lid and name:
                 name_to_id[name] = lid
                 id_to_name[lid] = name
+                col = lab.get("color") or {}
+                bg, fg = col.get("backgroundColor"), col.get("textColor")
+                colors[name] = (str(bg).lower(), str(fg).lower()) if bg and fg else None
+        self._colors = colors
         self._name_to_id = name_to_id
         self._id_to_name = id_to_name
         log.debug("loaded %d Gmail labels", len(name_to_id))
@@ -359,6 +365,29 @@ class GmailProvider:
             log.info("created %d Gmail label(s)", created)
         self._refresh_labels()
 
+    def set_label_colors(self, colors: dict[str, tuple[str, str]], force: set[str] | None = None) -> int:
+        force = force or set()
+        labels = self._labels()
+        changed = 0
+        for name, (bg, fg) in colors.items():
+            lid = labels.get(name)
+            if lid is None:
+                continue
+            current = self._colors.get(name)
+            if current == (bg, fg) or (current is not None and name not in force):
+                continue
+            body = {"color": {"backgroundColor": bg, "textColor": fg}}
+            try:
+                self._exec(self._users.labels().patch(userId="me", id=lid, body=body))
+            except HttpError as exc:
+                log.warning("could not color a label (HTTP %s)", http_status(exc))
+                continue
+            self._colors[name] = (bg, fg)
+            changed += 1
+        if changed:
+            log.info("colored %d Gmail label(s)", changed)
+        return changed
+
     # ---- identity -----------------------------------------------------------
     def my_address(self) -> str:
         if self._address is None:
@@ -383,6 +412,9 @@ class GmailProvider:
 
     def list_inbox_ids(self, newer_than_days: int, max_results: int = 200) -> list[str]:
         return self._list_ids(max_results, q=f"in:inbox newer_than:{int(newer_than_days)}d")
+
+    def search_ids(self, query: str, max_results: int = 500) -> list[str]:
+        return self._list_ids(max_results, q=query)
 
     def list_ids_with_label(
         self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500
@@ -475,6 +507,9 @@ class GmailProvider:
         body = {"addLabelIds": add_ids, "removeLabelIds": remove_ids}
         self._exec(self._users.messages().modify(userId="me", id=msg_id, body=body))
         log.debug("modified %s: +%s -%s", msg_id, add or [], remove or [])
+
+    def trash(self, msg_id: str) -> None:
+        self._exec(self._users.messages().trash(userId="me", id=msg_id))
 
     def create_draft(self, reply_to: Email, body_text: str) -> str:
         """Create a reply draft in the original thread. Never sends."""

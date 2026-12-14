@@ -409,7 +409,11 @@ def test_unsubscribe_candidates() -> None:
     assert big["last_date"] == max(m.date for m in store.messages(sender="big@news.example"))
     promo = next(c for c in out if c["sender"] == "promo@deals.example")
     assert promo["unsubscribe_url"] == "" and promo["unsubscribe_mailto"] == "mailto:stop@deals.example"
-    assert set(big) == {"sender", "sender_name", "count", "unread_count", "unsubscribe_url", "unsubscribe_mailto", "last_date"}
+    assert set(big) == {
+        "sender", "sender_name", "count", "unread_count", "unsubscribe_url", "unsubscribe_mailto", "last_date",
+        "per_month", "opened", "checked_total", "tag", "one_click", "score",
+    }
+    assert big["per_month"] == 4 and big["opened"] is None and big["checked_total"] is None
 
 
 def test_unsubscribe_page_links(seeded: Store) -> None:

@@ -7,8 +7,9 @@ collects anyone's data.
 ## What it accesses
 
 - **Gmail** (`gmail.modify` scope): reads incoming mail to sort it, adds labels,
-  optionally archives mail the owner chose to archive, creates reply drafts (never
-  sends them), and sends the morning brief and weekly digest only to the owner's own
+  optionally archives mail the owner chose to archive, moves mail to Trash only for
+  senders the owner muted or chose to clear out, creates reply drafts (never sends
+  them), and sends the morning brief and weekly digest only to the owner's own
   address. It cannot permanently delete mail.
 - **Google Calendar** (`calendar.readonly` scope): reads upcoming events for the
   morning brief. It never changes the calendar.

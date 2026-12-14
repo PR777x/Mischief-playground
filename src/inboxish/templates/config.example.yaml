@@ -11,6 +11,10 @@ timezone: America/New_York
 
 labels:
   prefix: Inboxish          # labels look like "Inboxish/Needs me", "Inboxish/FYI", ...
+  colors: true              # color inboxish's labels (only ones you haven't colored in Gmail)
+  # custom_colors:          # your own picks; must be from Gmail's label palette
+  #   Needs me: "#cc3a21"
+  #   Pets: "#ffad47"
 
 triage:
   lookback_days: 2          # how far back each run looks for new inbox mail
@@ -22,6 +26,8 @@ triage:
     newsletter: false
     receipt: false
     junk: false
+  # Also archive mail with these topic tags, e.g. ["Fashion & Beauty", "News"].
+  archive_tags: []
   min_confidence_to_archive: 0.85
   mark_read_on_archive: false
   feedback_window_days: 14  # how far back to look for label fixes you made in Gmail
@@ -89,6 +95,16 @@ digest:
 unsubscribe:
   min_messages: 3           # suggest senders with at least this many emails...
   window_days: 45           # ...in this many days
+  max_suggestions: 15       # how many to list in the weekly digest
+  check_opens: true         # ask Gmail how many of each sender's emails you opened
+  keep: []                  # never suggest these, e.g. ["@nytimes.com", "news@example.com"]
+
+# Mute: put the label "Inboxish/Mute" on any email (the Gmail app works too) and
+# that sender's mail skips your inbox from then on. Remove the label to undo.
+mute:
+  action: archive           # archive, or trash (Gmail empties Trash after 30 days)
+  mark_read: true
+  clear_inbox: true         # also clear what's already in your inbox from them
 
 privacy:
   log_content: auto         # auto = never log subjects/senders inside GitHub Actions

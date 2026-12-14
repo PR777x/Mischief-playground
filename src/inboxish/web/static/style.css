@@ -205,7 +205,7 @@ button, .button {
 button:hover, .button:hover { opacity: 0.88; text-decoration: none; }
 button.secondary, .button.secondary { background: transparent; color: var(--text); border-color: color-mix(in srgb, var(--text) 25%, transparent); }
 button.danger { background: transparent; color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
-button.small { min-height: 30px; padding: 4px 10px; font-size: 0.82rem; }
+button.small, .button.small { min-height: 30px; padding: 4px 10px; font-size: 0.82rem; }
 .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
 
@@ -278,3 +278,8 @@ button.small { min-height: 30px; padding: 4px 10px; font-size: 0.82rem; }
   border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); color: var(--muted); white-space: nowrap;
 }
 .tag-pill:hover { color: var(--text); text-decoration: none; border-color: color-mix(in srgb, var(--text) 40%, transparent); }
+
+/* unsubscribe page */
+.actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.actions form { margin: 0; }
+table.unsub .tag-pill { margin-left: 6px; }

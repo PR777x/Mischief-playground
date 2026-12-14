@@ -1,6 +1,5 @@
-# Runs inboxish about every 4 hours on GitHub's free runners (free for public repos),
-# plus 11:07 and 12:07 UTC so the 7:00 brief goes out on time in US Eastern
-# summer and winter time.
+# Runs inboxish every 15 minutes on GitHub's free runners (free for public repos).
+# Runs with no new mail don't call Claude, so running often costs nothing extra.
 #
 # Nothing happens until you:
 #   1. add the secrets listed in docs/SETUP.md, and
@@ -15,8 +14,8 @@ name: inboxish
 
 on:
   schedule:
-    # minute 7: runs at :00 are often delayed by GitHub's busiest moment
-    - cron: "7 0,4,8,11,12,16,20 * * *"
+    # minutes 7/22/37/52: runs at :00 are often delayed by GitHub's busiest moment
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -159,7 +158,7 @@ jobs:
 
       - name: Keep the schedule alive
         # GitHub pauses scheduled workflows in repos with no activity for 60 days.
-        # Re-enabling it on each scheduled run (a handful a day) prevents that.
+        # Re-enabling it on each scheduled run prevents that.
         # Harmless if it fails.
         if: github.event_name == 'schedule'
         continue-on-error: true

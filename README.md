@@ -2,11 +2,11 @@
 
 **AI email triage for Gmail that you host yourself on GitHub Actions for free.**
 
-About every 4 hours inboxish sorts new mail into five labels, writes reply drafts for
+Every 15 minutes inboxish sorts new mail into five labels, writes reply drafts for
 mail that needs an answer, and each morning emails you a one-page brief: who's
 waiting on you, today's calendar, deadlines, packages and an FYI skim. Once a week
-it rolls your newsletters into a single digest, with one-click unsubscribe
-suggestions for the ones you never read.
+it rolls your newsletters into a single digest and ranks the senders you never open,
+so you can unsubscribe, mute or clear them out in a couple of taps.
 
 It covers roughly what SaneBox / Superhuman-style tools charge $7-30/month for.
 Running costs: **$0** for GitHub Actions on a public repo, $0 for the Gmail and
@@ -35,9 +35,18 @@ Calendar APIs, and typically **$1-5/month** of Claude usage with a hard cap you 
   the next 7 days, packages out for delivery, an FYI skim, and AI spend so far.
   It goes out at a time you choose, in your timezone, DST-safe.
 - **Weekly digest:** newsletters grouped by sender, AI "worth your time" highlights,
-  and unsubscribe suggestions. inboxish never clicks unsubscribe links for you.
+  and "cut your inbox by ~N emails a month": your noisiest senders, ranked by how
+  often you actually open them, with Unsubscribe and Clear out links.
+- **Mute:** put the `Inboxish/Mute` label on any email (works in the Gmail app) and
+  that sender's mail skips your inbox from then on, archived or sent to Trash as you
+  choose. Remove the label to undo.
+- **Archive by topic:** besides per-category auto-archive, archive whole topic tags
+  (say, *Fashion & Beauty*) with `triage.archive_tags`.
+- **Colored labels:** inboxish's labels get colors (red for *Needs me*, light tints for
+  topic tags). Colors you pick in Gmail are kept.
 - **Local dashboard:** every decision with one-click fixes, learned rules, drafts,
-  unsubscribe candidates, runs and spend. It runs on `127.0.0.1` only.
+  runs and spend, plus an unsubscribe page with one-click Unsubscribe, Mute and
+  Delete all buttons. It runs on `127.0.0.1` only.
 - **Cheap by design:** your rules and the built-in heuristics handle most mail for
   free. Only uncertain mail goes to Claude, in batches, on the cheapest model, under
   a monthly budget cap.
@@ -67,7 +76,7 @@ See **[docs/SETUP.md](docs/SETUP.md)** (about 15 minutes):
 ## How it works
 
 ```
- every ~4 hours (GitHub Actions)
+ every 15 minutes (GitHub Actions)
  ┌──────────────────────────────────────────────────────────────────────┐
  │ restore encrypted state ─► decrypt                                   │
  │ 1. learn: did you move any Inboxish/* label in Gmail? → sender rule  │
@@ -120,10 +129,12 @@ rules stay private even though the repo is public.
 
 ## Safety and privacy
 
-- **Never deletes, never sends to anyone but you.** The only email inboxish sends is
-  the brief or digest to your own address. Replies are drafts. Archiving is off until
-  you enable it per category, never applies to "Needs me" or to anything that needs
-  a reply, and archived mail keeps its label in *All Mail*.
+- **Never deletes on its own, never sends to anyone but you.** The only email inboxish
+  sends is the brief or digest to your own address. Replies are drafts. Archiving is
+  off until you enable it, never applies to "Needs me" or to anything that needs a
+  reply, and archived mail keeps its label in *All Mail*. Mail only goes to Trash
+  (which Gmail empties after 30 days) for senders you muted with `mute.action: trash`
+  or when you press **Delete all**; nothing is ever permanently deleted.
 - **Public repo, private data.** Logs contain counts only, never subjects, senders or
   bodies. State (senders, subjects, one-line summaries) is encrypted with a key that
   lives only in your secrets and on your machine before it is cached or uploaded. The
@@ -134,7 +145,9 @@ rules stay private even though the repo is public.
   when Claude's label disagrees with the free rule-based guess, that message is never
   archived, and bulk mail that Claude calls "needs me" gets no paid draft. Links are
   stripped from Claude's summaries, every value in the brief, digest and dashboard is
-  HTML-escaped, and unsubscribe links are limited to `https:` and `mailto:`.
+  HTML-escaped, and unsubscribe links are limited to `https:` and `mailto:`. The
+  dashboard's one-click unsubscribe only runs when you press it, only to `https:`
+  links on the public internet (never your home network), and never follows redirects.
 - **Check who a draft is addressed to.** Drafts reply to the sender, or to the
   address in the email's `Reply-To` header if it has one, just as Gmail's own Reply
   button does. A spoofed `Reply-To` would show up in the draft's *To* line, so glance
@@ -148,7 +161,7 @@ rules stay private even though the repo is public.
 
 | | Cost |
 |---|---|
-| GitHub Actions, public repo, every ~4 hours | $0 |
+| GitHub Actions, public repo, every 15 minutes | $0 |
 | Gmail + Calendar API | $0 |
 | Claude classification (Haiku 5.5, only unsure mail, batched) | ~$0.10-0.50/month at 100 emails/day |
 | Claude reply drafts (Opus 5.5, max 3 per run) | ~$1-4/month depending on how much mail needs replies |
@@ -166,7 +179,7 @@ half the cost), or `llm.enabled: false` (free). Prices are in
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q          # 200+ tests, no network
+python -m pytest -q          # 250+ tests, no network
 ```
 
 Layout: `src/inboxish/` holds `pipeline.py` (a triage run), `classify/rules.py`

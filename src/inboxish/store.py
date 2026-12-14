@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS messages (
     drafted INTEGER DEFAULT 0,
     corrected_to TEXT DEFAULT NULL,
     processed_at TEXT NOT NULL,
-    tags_json TEXT DEFAULT '[]'
+    tags_json TEXT DEFAULT '[]',
+    one_click INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
 CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category);
@@ -89,6 +90,14 @@ CREATE TABLE IF NOT EXISTS drafts (
     created_at TEXT NOT NULL
 );
 
+-- Messages you put the Mute label on, and their sender: that sender is muted
+-- for as long as at least one of their messages still carries the label.
+CREATE TABLE IF NOT EXISTS mute_marks (
+    message_id TEXT PRIMARY KEY,
+    sender TEXT NOT NULL,
+    seen_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -132,6 +141,7 @@ class StoredMessage:
     corrected_to: Category | None
     processed_at: datetime
     tags: list[str] = field(default_factory=list)
+    one_click: bool = False  # sender supports RFC 8058 one-click unsubscribe
 
     @property
     def effective_category(self) -> Category:
@@ -167,6 +177,7 @@ def _row_to_msg(r: sqlite3.Row) -> StoredMessage:
         corrected_to=Category(r["corrected_to"]) if r["corrected_to"] else None,
         processed_at=datetime.fromisoformat(r["processed_at"]),
         tags=_tags(r),
+        one_click=bool(r["one_click"]) if "one_click" in r.keys() else False,
     )
 
 
@@ -194,6 +205,8 @@ class Store:
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(messages)")}
         if "tags_json" not in cols:
             self.conn.execute("ALTER TABLE messages ADD COLUMN tags_json TEXT DEFAULT '[]'")
+        if "one_click" not in cols:
+            self.conn.execute("ALTER TABLE messages ADD COLUMN one_click INTEGER DEFAULT 0")
 
     def close(self) -> None:
         self.conn.close()
@@ -245,8 +258,8 @@ class Store:
             c.execute(
                 """INSERT INTO messages(id,thread_id,sender,sender_name,subject,date,category,confidence,source,
                        reason,needs_reply,summary,deadlines_json,package_json,list_unsubscribe,unread_at_classify,
-                       archived,drafted,processed_at,tags_json)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                       archived,drafted,processed_at,tags_json,one_click)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(id) DO UPDATE SET category=excluded.category, confidence=excluded.confidence,
                        source=excluded.source, reason=excluded.reason, needs_reply=excluded.needs_reply,
                        summary=excluded.summary, deadlines_json=excluded.deadlines_json,
@@ -274,6 +287,7 @@ class Store:
                     int(drafted),
                     _iso(utcnow()),
                     f["tags_json"],
+                    int(email.one_click_unsubscribe),
                 ),
             )
 
@@ -320,6 +334,43 @@ class Store:
         q += " ORDER BY date DESC LIMIT ? OFFSET ?"
         args += [limit, max(0, int(offset))]
         return [_row_to_msg(r) for r in self.conn.execute(q, args)]
+
+    # ---- mutes ------------------------------------------------------------
+    def mute_marks(self) -> dict[str, str]:
+        return {r["message_id"]: r["sender"] for r in self.conn.execute("SELECT message_id, sender FROM mute_marks")}
+
+    def set_mute_marks(self, marks: dict[str, str]) -> None:
+        """Replace the marks with exactly these {message id: sender}."""
+        with self.tx() as c:
+            c.execute(
+                f"DELETE FROM mute_marks WHERE message_id NOT IN ({','.join('?' * len(marks))})" if marks else "DELETE FROM mute_marks",
+                list(marks),
+            )
+            for mid, sender in marks.items():
+                c.execute(
+                    "INSERT OR IGNORE INTO mute_marks(message_id, sender, seen_at) VALUES(?,?,?)",
+                    (mid, sender.lower(), _iso(utcnow())),
+                )
+
+    def add_mute_mark(self, msg_id: str, sender: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO mute_marks(message_id, sender, seen_at) VALUES(?,?,?)",
+                (msg_id, sender.lower(), _iso(utcnow())),
+            )
+
+    def remove_mute(self, sender: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM mute_marks WHERE sender=?", (sender.lower(),))
+
+    def muted_senders(self) -> set[str]:
+        return {r["sender"] for r in self.conn.execute("SELECT DISTINCT sender FROM mute_marks")}
+
+    def muted_detail(self) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT sender, COUNT(*) AS marks, MIN(seen_at) AS since FROM mute_marks GROUP BY sender ORDER BY since DESC"
+        )
+        return [dict(r) for r in rows]
 
     def drafts(self, limit: int = 100) -> list[tuple[StoredMessage, str, str]]:
         rows = self.conn.execute(

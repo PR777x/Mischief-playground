@@ -4,36 +4,77 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Unsubscribe candidates</h1>
-    <p class="muted">Newsletter and junk-ish senders with {{ config.unsubscribe.min_messages }}+ messages in the last {{ config.unsubscribe.window_days }} days. "Arrived unread" is the state when inboxish filed it, a hint you don't open them.</p>
+    <h1>Unsubscribe &amp; clean up</h1>
+    <p class="muted">Newsletter and junk-ish senders with {{ config.unsubscribe.min_messages }}+ emails in the last {{ config.unsubscribe.window_days }} days, the ones you open least first.{% if candidates %} Unsubscribing from the top {{ [candidates|length, config.unsubscribe.max_suggestions]|min }} would save about <strong>{{ savings }} emails a month</strong>.{% endif %}</p>
   </div>
+  {% if not read_only and not checked and candidates %}
+  <a class="button secondary" href="/unsubscribe?check=1" title="Asks Gmail how many of each sender's emails you opened (takes a few seconds)">Check what I open</a>
+  {% endif %}
 </div>
 {% if candidates %}
 <div class="table-wrap">
-  <table>
-    <thead><tr><th>Sender</th><th class="num">Messages</th><th class="num">Arrived unread</th><th>Last</th><th>Unsubscribe</th></tr></thead>
+  <table class="unsub">
+    <thead><tr><th>Sender</th><th class="num">A month</th><th class="num">{% if checked %}Opened{% else %}Arrived unread{% endif %}</th><th>Last</th><th>Actions</th></tr></thead>
     <tbody>
     {% for c in candidates %}
       <tr>
         <td>
           {% if c.sender_name %}<div>{{ c.sender_name }}</div>{% endif %}
           <a class="small" href="https://mail.google.com/mail/u/0/#search/{{ quote('from:' ~ c.sender) }}" target="_blank" rel="noopener noreferrer" title="Show this sender's mail in Gmail">{{ c.sender }}</a>
+          {% if c.tag %}<span class="tag-pill">{{ c.tag }}</span>{% endif %}
         </td>
-        <td class="num">{{ c.count }}</td>
-        <td class="num nowrap">{{ c.unread_count }} <span class="muted small">({{ (c.unread_count / c.count * 100) | round | int }}%)</span></td>
+        <td class="num">~{{ c.per_month }}</td>
+        <td class="num nowrap">
+          {% if c.checked_total %}{{ c.opened }} of {{ c.checked_total }}
+          {% else %}{{ c.unread_count }} <span class="muted small">({{ (c.unread_count / c.count * 100) | round | int }}%)</span>{% endif %}
+        </td>
         <td class="nowrap muted small">{{ c.last_date | localdt('date') }}</td>
-        <td class="nowrap">
-          {% if c.unsubscribe_url %}<a href="{{ c.unsubscribe_url }}" target="_blank" rel="noopener noreferrer nofollow">Unsubscribe ↗</a>
-          {% elif c.unsubscribe_mailto %}<a href="{{ c.unsubscribe_mailto }}">Unsubscribe by email</a>
-          {% else %}<span class="muted small">no link — block or filter in Gmail</span>{% endif %}
+        <td>
+          <div class="actions">
+          {% if c.one_click %}
+            <form method="post" action="/unsubscribe/one-click">{{ ui.csrf_field() }}<input type="hidden" name="sender" value="{{ c.sender }}"><button class="small" type="submit" title="Unsubscribes right now, the way Gmail's own button does{% if not read_only %}, and mutes them so stragglers skip your inbox{% endif %}">Unsubscribe</button></form>
+          {% elif c.unsubscribe_url %}<a class="button small secondary" href="{{ c.unsubscribe_url }}" target="_blank" rel="noopener noreferrer nofollow">Unsubscribe ↗</a>
+          {% elif c.unsubscribe_mailto %}<a class="button small secondary" href="{{ c.unsubscribe_mailto }}">Unsubscribe by email</a>
+          {% else %}<span class="muted small">no link</span>{% endif %}
+          {% if not read_only %}
+            <form method="post" action="/senders/mute">{{ ui.csrf_field() }}<input type="hidden" name="sender" value="{{ c.sender }}"><button class="small secondary" type="submit" title="Their mail skips your inbox from now on; what's there now is cleared">Mute</button></form>
+            <form method="post" action="/senders/trash" class="confirm" data-confirm="Move all email from {{ c.sender }} to Trash? Gmail keeps Trash for 30 days.">{{ ui.csrf_field() }}<input type="hidden" name="sender" value="{{ c.sender }}"><button class="small danger" type="submit">Delete all</button></form>
+          {% endif %}
+          </div>
         </td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
 </div>
-<p class="muted small" style="margin-top: 10px">Links come from each sender's List-Unsubscribe header. Only follow the ones you recognise.</p>
+<p class="muted small" style="margin-top: 10px">
+  <strong>Unsubscribe</strong> buttons use the sender's one-click unsubscribe, like Gmail's own button; ↗ links open the sender's page. Only use them for senders you recognise.
+  <strong>Mute</strong> works even when unsubscribing doesn't: it puts the <em>{{ config.mute_label }}</em> label on one of their emails, and from then on their mail goes {% if config.mute.action == 'trash' %}to Trash{% else %}straight to the archive{% endif %}. You can mute from the Gmail app too, by adding that label.
+  <strong>Delete all</strong> moves their emails to Trash, which Gmail empties after 30 days.
+  {% if read_only %}Mute and Delete all need the dashboard to be connected to Gmail.{% endif %}
+</p>
 {% else %}
 <div class="table-wrap">{{ ui.empty("Nothing to unsubscribe from", "No newsletter or junk-ish sender has reached " ~ config.unsubscribe.min_messages ~ " messages in the last " ~ config.unsubscribe.window_days ~ " days.") }}</div>
 {% endif %}
+
+<h2 style="margin-top: 28px">Muted senders</h2>
+{% if muted %}
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Sender</th><th>Muted since</th><th></th></tr></thead>
+    <tbody>
+    {% for m in muted %}
+      <tr>
+        <td><a href="https://mail.google.com/mail/u/0/#search/{{ quote('from:' ~ m.sender) }}" target="_blank" rel="noopener noreferrer">{{ m.sender }}</a></td>
+        <td class="nowrap muted small">{{ m.since | localdt('date') }}</td>
+        <td>{% if not read_only %}<form method="post" action="/senders/unmute">{{ ui.csrf_field() }}<input type="hidden" name="sender" value="{{ m.sender }}"><button class="small secondary" type="submit">Unmute</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="muted">Nobody yet. Press <strong>Mute</strong> above, or add the label <em>{{ config.mute_label }}</em> to an email in Gmail.</p>
+{% endif %}
+<script src="/static/confirm.js" defer></script>
 {% endblock %}

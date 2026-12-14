@@ -35,6 +35,24 @@
 </td></tr>
 {% endif %}
 
+{% if d.unsubscribe %}
+<tr><td style="padding:20px 28px 6px 28px;">
+  <h2 style="margin:0;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#344054;font-weight:700;border-bottom:1px solid #eaecf0;padding-bottom:8px;">Cut your inbox by ~{{ d.unsubscribe_savings }} emails a month</h2>
+</td></tr>
+<tr><td style="padding:0 28px;">
+  <div style="font-size:13px;color:#667085;margin:8px 0;">Your noisiest senders, the ones you open least first. inboxish never unsubscribes for you: tap <strong>Unsubscribe</strong>, or <strong>Clear out</strong> to see all their emails in Gmail and delete them.</div>
+  {% for u in d.unsubscribe %}
+  <div style="margin:8px 0;font-size:14px;line-height:1.45;">
+    <strong>{{ u.sender_name or u.sender }}</strong>{% if u.tag %} <span style="font-size:12px;color:#475467;background:#f2f4f7;border-radius:10px;padding:1px 7px;">{{ u.tag }}</span>{% endif %}<br>
+    <span style="color:#667085;">~{{ u.per_month }}/month{% if u.checked_total %} · opened {{ u.opened }} of {{ u.checked_total }}{% endif %}</span>
+    {% if u.unsubscribe_url %} · <a href="{{ u.unsubscribe_url }}" style="color:#b42318;text-decoration:none;font-weight:600;">Unsubscribe</a>{% elif u.unsubscribe_mailto %} · <a href="{{ u.unsubscribe_mailto }}" style="color:#b42318;text-decoration:none;font-weight:600;">Unsubscribe by email</a>{% endif %}
+    · <a href="https://mail.google.com/mail/u/0/#search/{{ ('from:' ~ u.sender)|urlencode }}" style="color:#175cd3;text-decoration:none;">Clear out</a>
+  </div>
+  {% endfor %}
+  <div style="font-size:13px;color:#667085;margin:12px 0 0 0;background:#f9fafb;border-radius:8px;padding:10px 12px;"><strong>Can't unsubscribe?</strong> Mute them instead: put the label <em>{{ config.mute_label }}</em> on any one of their emails (works in the Gmail app). Their mail then skips your inbox{% if config.mute.action == 'trash' %} and goes to Trash{% endif %}. Remove the label to undo.</div>
+</td></tr>
+{% endif %}
+
 {% if d.groups %}
 <tr><td style="padding:20px 28px 6px 28px;">
   <h2 style="margin:0;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#344054;font-weight:700;border-bottom:1px solid #eaecf0;padding-bottom:8px;">Everything, by sender</h2>
@@ -52,21 +70,7 @@
 </td></tr>
 {% endif %}
 
-{% if d.unsubscribe %}
-<tr><td style="padding:20px 28px 6px 28px;">
-  <h2 style="margin:0;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#344054;font-weight:700;border-bottom:1px solid #eaecf0;padding-bottom:8px;">Consider unsubscribing</h2>
-</td></tr>
-<tr><td style="padding:0 28px;">
-  <div style="font-size:13px;color:#667085;margin:8px 0;">Senders with {{ config.unsubscribe.min_messages }}+ emails in {{ config.unsubscribe.window_days }} days. inboxish never unsubscribes for you.</div>
-  {% for u in d.unsubscribe %}
-  <div style="margin:6px 0;font-size:14px;line-height:1.45;">
-    <strong>{{ u.sender_name or u.sender }}</strong>
-    <span style="color:#667085;"> · {{ u.count }} emails, {{ u.unread_count }} arrived unread</span>
-    {% if u.unsubscribe_url %} · <a href="{{ u.unsubscribe_url }}" style="color:#b42318;text-decoration:none;font-weight:600;">Unsubscribe</a>{% elif u.unsubscribe_mailto %} · <a href="{{ u.unsubscribe_mailto }}" style="color:#b42318;text-decoration:none;font-weight:600;">Unsubscribe by email</a>{% endif %}
-  </div>
-  {% endfor %}
-</td></tr>
-{% endif %}
+
 
 <tr><td style="padding:22px 28px 24px 28px;font-size:12px;color:#667085;">
   Newsletters keep their <em>{{ config.labels.prefix }}/Newsletter</em> label in Gmail.

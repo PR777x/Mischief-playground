@@ -120,6 +120,16 @@ class FakeGmailService(FakeService):
         lid = self.add_user_label(body["name"])
         return {"id": lid, **body}
 
+    def h_labels_patch(self, userId: str, id: str, body: dict[str, Any]) -> dict[str, Any]:
+        lab = next(lab for lab in self.labels if lab["id"] == id)
+        lab.update(body)
+        return dict(lab)
+
+    def h_messages_trash(self, userId: str, id: str) -> dict[str, Any]:
+        msg = self.messages.setdefault(id, {"id": id, "labelIds": []})
+        msg["labelIds"] = [lab for lab in msg.get("labelIds", []) if lab != "INBOX"] + ["TRASH"]
+        return {"id": id, "labelIds": msg["labelIds"]}
+
     def h_messages_list(self, userId: str, maxResults: int, pageToken: str | None = None, **kw: Any) -> dict[str, Any]:
         idx = int(pageToken) if pageToken else 0
         return self.list_pages[idx] if idx < len(self.list_pages) else {}

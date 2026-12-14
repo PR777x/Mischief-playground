@@ -36,6 +36,16 @@ class MailProvider(Protocol):
     def modify(self, msg_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
         """Add/remove labels by NAME. 'INBOX' and 'UNREAD' are valid system label names."""
 
+    def search_ids(self, query: str, max_results: int = 500) -> list[str]:
+        """IDs matching a Gmail search such as ``in:inbox from:x@y.com``, newest first (Trash and Spam excluded)."""
+
+    def trash(self, msg_id: str) -> None:
+        """Move a message to Trash (Gmail empties it after 30 days; nothing is deleted outright)."""
+
+    def set_label_colors(self, colors: dict[str, tuple[str, str]], force: set[str] | None = None) -> int:
+        """Color existing labels: {name: (background, text)}. Labels that already have a
+        color are left alone unless named in ``force``. Returns how many were changed."""
+
     def thread_has_reply_from_me(self, thread_id: str, after: datetime) -> bool:
         """True if the user sent a message in this thread after `after`."""
 

@@ -125,9 +125,11 @@ gh secret set INBOXISH_CONFIG -R pr777x/mischief-playground < config.yaml
 3. **Actions > inboxish > Run workflow**: tick **Dry run** for the first run and check the log.
    Then run it again without dry run, with `lookback_days` = `3` to label the last few days.
 
-From then on it runs about every 4 hours (00:07, 04:07, 08:07, 11:07, 12:07, 16:07 and
-20:07 UTC; the extra 11:07/12:07 runs get a 7:00 US Eastern brief out on time all year).
-To change that, edit the `cron:` line in `.github/workflows/inboxish.yml` (times are UTC).
+From then on it runs every 15 minutes (at :07, :22, :37 and :52; GitHub often starts
+scheduled runs a few minutes late). Runs with no new mail don't call Claude, so running
+often costs no more than running rarely. To change it, edit the `cron:` line in
+`.github/workflows/inboxish.yml` (times are UTC). On a private repo, keep it to every
+hour or so: GitHub's free plan for private repos includes 2,000 minutes a month.
 Your first brief arrives after `brief.time` the next morning, or tick **Send the morning
 brief now** to get one immediately.
 
@@ -167,8 +169,32 @@ so the cloud copy learns them on its next run.
 
 **Turn on auto-archive** once you trust it (after about a week): in your config set
 for example `triage.archive.junk: true`, then update the `INBOXISH_CONFIG` secret.
-Archived mail keeps its label and stays in *All Mail*. inboxish never deletes anything,
-and never archives "Needs me" mail.
+To archive whole topics instead, list tags: `triage.archive_tags: ["Fashion & Beauty"]`.
+Archived mail keeps its label and stays in *All Mail*. inboxish never archives
+"Needs me" mail or mail that needs a reply.
+
+**Cut down what you get.** The Sunday digest lists your noisiest senders, the ones you
+open least first, with how many emails a month each one sends. For each:
+
+- **Unsubscribe**: the sender's own unsubscribe link.
+- **Clear out**: opens all their mail in Gmail, so you can select all and delete.
+- **Mute** (for senders that ignore unsubscribing): add the label `Inboxish/Mute` to
+  any one of their emails, in Gmail or the Gmail app. On the next run their mail
+  already in your inbox is cleared, and new mail skips the inbox. Set
+  `mute.action: trash` to send it to Trash instead (Gmail empties Trash after 30 days).
+  Remove the label to unmute. VIP senders can't be muted.
+
+The dashboard's **Unsubscribe** page has the same list with buttons: **Unsubscribe**
+(one click, like Gmail's own button, for senders that support it; it also mutes them so
+stragglers skip your inbox), **Mute**, and **Delete all** (moves all their mail to
+Trash). **Check what I open** asks Gmail how many of each sender's emails you opened.
+Senders you want to keep can go in `unsubscribe.keep: ["@nytimes.com"]`.
+
+**Label colors.** inboxish colors its labels the first time it sees them uncolored:
+red *Needs me*, blue *FYI*, yellow *Newsletter*, green *Receipt*, gray *Junk-ish*, and
+light tints for topic tags. Change any color in Gmail and inboxish leaves it alone. To
+set colors in your config instead, use `labels.custom_colors` with colors from Gmail's
+palette, for example `Pets: "#ffad47"`. `labels.colors: false` turns coloring off.
 
 ## Troubleshooting
 
@@ -178,7 +204,7 @@ and never archives "Needs me" mail.
 | Workflow shows "skipped" | Set the variable `INBOXISH_ENABLED=true`. |
 | "Missing secret INBOXISH_STATE_KEY" | Step 2: `inboxish state keygen`, then add the secret. |
 | "Could not decrypt state" | The key changed. The next run starts fresh automatically (learned rules and history restart; Gmail labels stay). |
-| No brief | It's sent on the first run after `brief.time` in your `timezone`; runs are about 4 hours apart and GitHub's cron can lag 5-30 minutes. Use **Run workflow > Send the morning brief now** to test. |
+| No brief | It's sent on the first run after `brief.time` in your `timezone`; runs are 15 minutes apart and GitHub's cron can lag 5-30 minutes. Use **Run workflow > Send the morning brief now** to test. |
 | Too many Claude calls | Lower `llm.batch_size`, raise `llm.skip_llm_above_confidence` down to 0.8, add rules, or set `llm.enabled: false`. |
 | Schedule stopped after ~60 days | The workflow re-enables itself daily; if it still stopped, re-enable it under **Actions**. |
 | `inboxish doctor` | Checks config, Google sign-in, Gmail access, Claude access and state in one go. |

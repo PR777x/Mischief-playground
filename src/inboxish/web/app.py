@@ -35,11 +35,14 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from ..cleanup import mute_sender, safe_address, trash_sender, unmute_sender
 from ..config import Config
-from ..insights import unsubscribe_candidates
+from ..insights import monthly_savings, unsubscribe_candidates
+from ..insights import parse_list_unsubscribe as _parse_unsub
 from ..models import CATEGORY_ORDER, Category
 from ..providers.base import MailProvider
 from ..store import Store, utcnow
+from ..unsub import UnsubscribeError, one_click_unsubscribe
 
 HERE = Path(__file__).resolve().parent
 PAGE_SIZE = 50
@@ -266,6 +269,7 @@ def create_app(
     app.state.store = store
     app.state.config = config
     app.state.mail = mail
+    app.state.one_click = one_click_unsubscribe  # swapped out in tests
     static_dir = HERE / "static"
     if static_dir.is_dir():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -603,7 +607,108 @@ def create_app(
 
     @app.get("/unsubscribe", response_class=HTMLResponse)
     async def unsubscribe(request: Request) -> HTMLResponse:
-        return render(request, "unsubscribe.html", candidates=unsubscribe_candidates(store, config))
+        checked = mail is not None and request.query_params.get("check") == "1"
+        candidates = unsubscribe_candidates(store, config, mail=mail if checked else None, check_opens=checked)
+        return render(
+            request,
+            "unsubscribe.html",
+            candidates=candidates,
+            savings=monthly_savings(candidates[: config.unsubscribe.max_suggestions]),
+            checked=checked,
+            muted=store.muted_detail(),
+        )
+
+    def _sender_form(form: dict[str, str]) -> str | None:
+        return safe_address(form.get("sender", ""))
+
+    def _gmail_error(e: Exception) -> str:
+        detail = str(e).strip().splitlines()[0][:160] if str(e).strip() else type(e).__name__
+        return f"Gmail said no ({detail}). Check your connection and try again."
+
+    @app.post("/unsubscribe/one-click")
+    async def unsubscribe_one_click(request: Request):
+        form = await form_or_403(request)
+        if isinstance(form, HTMLResponse):
+            return form
+        sender = _sender_form(form)
+        if sender is None:
+            return redirect("/unsubscribe", None, "That isn't a plain email address.", "error")
+        # The link is looked up here, never taken from the form.
+        url = ""
+        for m in store.messages(sender=sender, limit=50):
+            u, _ = _parse_unsub(m.list_unsubscribe)
+            if m.one_click and u.lower().startswith("https://"):
+                url = u
+                break
+        if not url:
+            return redirect("/unsubscribe", None, f"{sender} doesn't offer one-click unsubscribe; use its link instead.", "error")
+        try:
+            app.state.one_click(url)
+        except UnsubscribeError as e:
+            return redirect("/unsubscribe", None, f"Couldn't unsubscribe from {sender}: {e}. Try its Unsubscribe link instead.", "error")
+        msg = f"Unsubscribed from {sender}. Senders can take a few days to stop."
+        if mail is not None:
+            try:
+                cleared = mute_sender(mail, store, config, sender)
+                msg += f" Also muted them, so stragglers skip your inbox ({cleared} cleared out now)."
+            except Exception as e:  # noqa: BLE001
+                msg += f" (Couldn't also mute them: {_gmail_error(e)})"
+        return redirect("/unsubscribe", None, msg)
+
+    @app.post("/senders/mute")
+    async def senders_mute(request: Request):
+        form = await form_or_403(request)
+        if isinstance(form, HTMLResponse):
+            return form
+        sender = _sender_form(form)
+        if sender is None:
+            return redirect("/unsubscribe", None, "That isn't a plain email address.", "error")
+        if mail is None:
+            return redirect("/unsubscribe", None, "Muting needs Gmail access (read-only copy).", "error")
+        if config.is_vip(sender) or sender == mail.my_address():
+            return redirect("/unsubscribe", None, "VIP senders (and you) can't be muted.", "error")
+        try:
+            cleared = mute_sender(mail, store, config, sender)
+        except LookupError:
+            return redirect("/unsubscribe", None, f"No email from {sender} was found in Gmail.", "error")
+        except Exception as e:  # noqa: BLE001
+            return redirect("/unsubscribe", None, _gmail_error(e), "error")
+        where = "Trash" if config.mute.action == "trash" else "the archive"
+        return redirect("/unsubscribe", None, f"Muted {sender}: their mail now goes straight to {where} ({cleared} cleared out of your inbox).")
+
+    @app.post("/senders/unmute")
+    async def senders_unmute(request: Request):
+        form = await form_or_403(request)
+        if isinstance(form, HTMLResponse):
+            return form
+        sender = _sender_form(form)
+        if sender is None:
+            return redirect("/unsubscribe", None, "That isn't a plain email address.", "error")
+        if mail is None:
+            return redirect("/unsubscribe", None, "Unmuting needs Gmail access (read-only copy).", "error")
+        try:
+            unmute_sender(mail, store, config, sender)
+        except Exception as e:  # noqa: BLE001
+            return redirect("/unsubscribe", None, _gmail_error(e), "error")
+        return redirect("/unsubscribe", None, f"Unmuted {sender}. Their new mail will reach your inbox again.")
+
+    @app.post("/senders/trash")
+    async def senders_trash(request: Request):
+        form = await form_or_403(request)
+        if isinstance(form, HTMLResponse):
+            return form
+        sender = _sender_form(form)
+        if sender is None:
+            return redirect("/unsubscribe", None, "That isn't a plain email address.", "error")
+        if mail is None:
+            return redirect("/unsubscribe", None, "Deleting needs Gmail access (read-only copy).", "error")
+        if config.is_vip(sender):
+            return redirect("/unsubscribe", None, "VIP senders' mail isn't bulk-deleted.", "error")
+        try:
+            n = trash_sender(mail, sender)
+        except Exception as e:  # noqa: BLE001
+            return redirect("/unsubscribe", None, _gmail_error(e), "error")
+        return redirect("/unsubscribe", None, f"Moved {n} email(s) from {sender} to Trash (Gmail keeps them 30 days).")
 
     @app.get("/runs", response_class=HTMLResponse)
     async def runs_page(request: Request) -> HTMLResponse:

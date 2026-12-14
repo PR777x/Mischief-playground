@@ -40,6 +40,8 @@ class FakeMailProvider:
     now: datetime | None = None  # freeze "now" for deterministic tests
     _ids: itertools.count = field(default_factory=lambda: itertools.count(1))
     fail_on: set[str] = field(default_factory=set)  # message ids whose get_message raises
+    label_colors: dict[str, tuple[str, str]] = field(default_factory=dict)
+    trashed: list[str] = field(default_factory=list)
 
     # ---- helpers for tests / demo ------------------------------------------
     def add(self, email: Email) -> Email:
@@ -58,8 +60,11 @@ class FakeMailProvider:
     def my_address(self) -> str:
         return self.address
 
+    def _live(self) -> list[Email]:
+        return [e for e in self.messages.values() if "TRASH" not in e.labels]
+
     def list_inbox_ids(self, newer_than_days: int, max_results: int = 200) -> list[str]:
-        msgs = [e for e in self.messages.values() if "INBOX" in e.labels and self._within(e, newer_than_days)]
+        msgs = [e for e in self._live() if "INBOX" in e.labels and self._within(e, newer_than_days)]
         msgs.sort(key=lambda e: e.date, reverse=True)
         return [e.id for e in msgs[:max_results]]
 
@@ -67,7 +72,7 @@ class FakeMailProvider:
         self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500
     ) -> list[str]:
         out = []
-        for e in sorted(self.messages.values(), key=lambda e: e.date, reverse=True):
+        for e in sorted(self._live(), key=lambda e: e.date, reverse=True):
             if label not in e.labels or not self._within(e, newer_than_days):
                 continue
             if unread is True and "UNREAD" not in e.labels:
@@ -102,6 +107,47 @@ class FakeMailProvider:
                 labels.append(name)
         e.labels = labels
         self.modifications.append((msg_id, tuple(add), tuple(remove)))
+
+    def search_ids(self, query: str, max_results: int = 500) -> list[str]:
+        """Understands the handful of Gmail search terms inboxish uses:
+        from:, in:inbox, label:, newer_than:Nd, is:unread and -is:unread."""
+        tests = []
+        for tok in query.split():
+            neg = tok.startswith("-")
+            key, _, val = tok.lstrip("-").partition(":")
+            key, val = key.lower(), val.lower()
+            if key == "from":
+                t = lambda e, v=val: e.sender == v  # noqa: E731
+            elif key == "in" and val == "inbox":
+                t = lambda e: "INBOX" in e.labels  # noqa: E731
+            elif key == "label":
+                t = lambda e, v=val: v in {x.lower().replace("/", "-").replace(" ", "-") for x in e.labels}  # noqa: E731
+            elif key == "newer_than" and val.endswith("d"):
+                t = lambda e, d=int(val[:-1]): self._within(e, d)  # noqa: E731
+            elif key == "is" and val == "unread":
+                t = lambda e: "UNREAD" in e.labels  # noqa: E731
+            else:
+                raise ValueError(f"fake search doesn't understand {tok!r}")
+            tests.append((t, neg))
+        msgs = [e for e in self._live() if all(t(e) != neg for t, neg in tests)]
+        msgs.sort(key=lambda e: e.date, reverse=True)
+        return [e.id for e in msgs[:max_results]]
+
+    def trash(self, msg_id: str) -> None:
+        e = self.messages[msg_id]
+        e.labels = [x for x in e.labels if x != "INBOX"] + ["TRASH"]
+        self.trashed.append(msg_id)
+
+    def set_label_colors(self, colors: dict[str, tuple[str, str]], force: set[str] | None = None) -> int:
+        changed = 0
+        for name, col in colors.items():
+            if name not in self.user_labels:
+                continue
+            if self.label_colors.get(name) == col or (name in self.label_colors and name not in (force or set())):
+                continue
+            self.label_colors[name] = col
+            changed += 1
+        return changed
 
     def thread_has_reply_from_me(self, thread_id: str, after: datetime) -> bool:
         return any(

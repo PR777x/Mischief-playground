@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from .classify.rules import classify_by_rules
 from .classify.tags import keyword_tags, merge_tags
+from .cleanup import apply_mute, can_mute, sweep_sender, sync_mutes
 from .config import Config
 from .extract import extract_package
 from .llm import LLM
@@ -37,6 +38,8 @@ class Pipeline:
     decisions: list[Decision] = field(default_factory=list)
     _no_archive: set[str] = field(default_factory=set)  # Claude overruled the heuristics
     _no_draft: set[str] = field(default_factory=set)  # heuristics saw bulk mail, Claude said "needs me"
+    _muted: set[str] = field(default_factory=set)
+    _mute_marks: set[str] = field(default_factory=set)
 
     # ------------------------------------------------------------------ utils
     def _now(self) -> datetime:
@@ -56,7 +59,9 @@ class Pipeline:
         try:
             if not self.dry_run:
                 self.mail.ensure_labels(self.config.all_labels)
+                self._color_labels()
             stats.corrections_learned = self.learn_from_feedback()
+            newly_muted = self._update_mutes()
             emails = self._fetch_new(stats)
             if emails:
                 classifications = self._classify(emails, stats)
@@ -67,6 +72,9 @@ class Pipeline:
                         stats.errors += 1
                         log.exception("failed to act on a message: %s", type(e).__name__)
                 self._draft_replies(stats)
+            # After new mail is labeled, so it keeps its labels: clear out what's
+            # left in the inbox from senders muted since the last run.
+            stats.archived += self._sweep_muted(newly_muted)
         finally:
             if self.llm is not None:
                 u = self.llm.usage
@@ -85,6 +93,38 @@ class Pipeline:
             " (dry run)" if self.dry_run else "",
         )
         return stats
+
+    def _color_labels(self) -> None:
+        colors, forced = self.config.label_colors()
+        if not colors:
+            return
+        try:
+            self.mail.set_label_colors(colors, forced)
+        except Exception as e:  # colors are cosmetic; never fail a run over them
+            log.warning("could not color labels: %s", type(e).__name__)
+
+    # ----------------------------------------------------------------- mute
+    def _update_mutes(self) -> set[str]:
+        """Pick up senders you muted with the Mute label. Returns the newly muted ones."""
+        newly = sync_mutes(self.mail, self.store, self.config, dry_run=self.dry_run)
+        self._mute_marks = set(self.store.mute_marks())
+        me = self.mail.my_address()
+        self._muted = {s for s in self.store.muted_senders() | newly if can_mute(self.config, s, me)}
+        return newly & self._muted
+
+    def _sweep_muted(self, senders: set[str]) -> int:
+        """Clear newly muted senders' older mail out of the inbox. Returns how many."""
+        if self.dry_run or not self.config.mute.clear_inbox:
+            return 0
+        cleared = 0
+        for sender in sorted(senders):
+            try:
+                cleared += sweep_sender(self.mail, self.config, sender, keep_ids=self._mute_marks)
+            except Exception as e:
+                log.warning("could not clear a muted sender's inbox: %s", type(e).__name__)
+        if cleared:
+            log.info("cleared %d message(s) from newly muted senders", cleared)
+        return cleared
 
     # ------------------------------------------------------------- feedback
     def learn_from_feedback(self) -> int:
@@ -227,21 +267,24 @@ class Pipeline:
     def _act(self, email: Email, cls: Classification, stats: RunStats) -> None:
         cfg = self.config
         label = cfg.label_for(cls.category)
-        archive = (
-            cfg.triage.should_archive(cls.category)
+        muted = email.sender in self._muted
+        archive = muted or (
+            (cfg.triage.should_archive(cls.category) or (cls.category != Category.NEEDS_ME and cfg.archive_tag(cls.tags)))
             and cls.confidence >= cfg.triage.min_confidence_to_archive
             and cls.source not in ("fallback",)
             and not cls.needs_reply
             and email.id not in self._no_archive
         )
         remove: list[str] = []
-        if archive:
+        if archive and not muted:
             remove.append("INBOX")
             if cfg.triage.mark_read_on_archive:
                 remove.append("UNREAD")
         add = [label] + [cfg.tag_label(t) for t in cls.tags]
         if not self.dry_run:
             self.mail.modify(email.id, add=add, remove=remove)
+            if muted:  # you muted this sender: archive or trash, as configured
+                apply_mute(self.mail, cfg, email.id, keep_ids=self._mute_marks)
         if not self.dry_run:
             self.store.save_decision(email, cls, archived=archive)
         self.decisions.append(Decision(email, cls, labels_added=add, archived=archive))
@@ -272,6 +315,7 @@ class Pipeline:
             if d.classification.category == Category.NEEDS_ME
             and d.classification.needs_reply
             and d.email.id not in self._no_draft
+            and d.email.sender not in self._muted
             and d.email.date >= oldest  # a backfill must not draft replies to old conversations
         ]
         candidates.sort(key=lambda d: d.email.date, reverse=True)

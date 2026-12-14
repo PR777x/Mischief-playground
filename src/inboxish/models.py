@@ -100,6 +100,11 @@ class Email:
     def list_unsubscribe(self) -> str:
         return self.headers.get("list-unsubscribe", "")
 
+    @property
+    def one_click_unsubscribe(self) -> bool:
+        """RFC 8058: the sender accepts a one-click unsubscribe POST to its https link."""
+        return "list-unsubscribe=one-click" in self.headers.get("list-unsubscribe-post", "").lower().replace(" ", "")
+
     def header(self, name: str) -> str:
         return self.headers.get(name.lower(), "")
 

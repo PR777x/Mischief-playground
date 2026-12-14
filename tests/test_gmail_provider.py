@@ -466,3 +466,24 @@ def test_date_prefers_gmail_receive_time_over_forged_header() -> None:
         d = parse_date(bad, None)
         assert d.tzinfo is not None and d.year >= 2025
     assert parse_date("Mon, 14 Dec 2026 10:00:00 +0100", None) == datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+
+
+def test_label_colors_trash_and_search() -> None:
+    svc = FakeGmailService()
+    mine = svc.add_user_label("Inboxish/Needs me")
+    svc.add_user_label("Inboxish/FYI")
+    svc.labels[-1]["color"] = {"backgroundColor": "#000000", "textColor": "#FFFFFF"}  # you colored it
+    gp = GmailProvider(service=svc)
+    colors = {"Inboxish/Needs me": ("#fb4c2f", "#ffffff"), "Inboxish/FYI": ("#4a86e8", "#ffffff"), "Nope": ("#000000", "#ffffff")}
+    assert gp.set_label_colors(colors) == 1
+    patch = svc.calls_to("labels.patch")
+    assert len(patch) == 1 and patch[0]["id"] == mine
+    assert patch[0]["body"] == {"color": {"backgroundColor": "#fb4c2f", "textColor": "#ffffff"}}
+    assert gp.set_label_colors(colors) == 0  # already done
+    assert gp.set_label_colors(colors, force={"Inboxish/FYI"}) == 1  # your custom_colors win
+
+    svc.list_pages = [{"messages": [{"id": "a"}, {"id": "b"}]}]
+    assert gp.search_ids("in:inbox from:x@y.example", 10) == ["a", "b"]
+    assert svc.calls_to("messages.list")[-1]["q"] == "in:inbox from:x@y.example"
+    gp.trash("a")
+    assert "TRASH" in svc.messages["a"]["labelIds"]

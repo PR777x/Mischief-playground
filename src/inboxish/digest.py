@@ -38,6 +38,7 @@ class DigestData:
     overview: str = ""
     highlights: list[dict] = field(default_factory=list)
     unsubscribe: list[dict] = field(default_factory=list)
+    unsubscribe_savings: int = 0
     junk_count: int = 0
 
     @property
@@ -45,7 +46,13 @@ class DigestData:
         return f"{DIGEST_SUBJECT_PREFIX} - {self.local_date.strftime('%b %-d')} | {self.total} newsletter{'s' if self.total != 1 else ''}"
 
 
-def build_digest(config: Config, store: Store, llm: LLM | None, now_utc: datetime | None = None) -> DigestData:
+def build_digest(
+    config: Config,
+    store: Store,
+    llm: LLM | None,
+    now_utc: datetime | None = None,
+    mail: MailProvider | None = None,
+) -> DigestData:
     now_utc = now_utc or datetime.now(timezone.utc)
     week_ago = now_utc - timedelta(days=7)
     msgs = store.messages(since=week_ago, category=Category.NEWSLETTER, limit=1000)
@@ -77,9 +84,10 @@ def build_digest(config: Config, store: Store, llm: LLM | None, now_utc: datetim
                 data.highlights = list(result.get("highlights", []))[:8]
 
     try:
-        from .insights import unsubscribe_candidates
+        from .insights import monthly_savings, unsubscribe_candidates
 
-        data.unsubscribe = unsubscribe_candidates(store, config, now=now_utc)[:15]
+        data.unsubscribe = unsubscribe_candidates(store, config, now=now_utc, mail=mail)[: config.unsubscribe.max_suggestions]
+        data.unsubscribe_savings = monthly_savings(data.unsubscribe)
     except Exception as e:  # insights is optional for the digest
         log.warning("unsubscribe suggestions unavailable: %s", type(e).__name__)
     return data
@@ -101,7 +109,7 @@ def send_digest(
     from .schedule import mark_digest_sent
 
     now_utc = now_utc or datetime.now(timezone.utc)
-    data = build_digest(config, store, llm, now_utc)
+    data = build_digest(config, store, llm, now_utc, mail=mail)
     subject, html, text = render_digest(config, data)
     if not dry_run:
         mail.ensure_labels([config.brief_label])

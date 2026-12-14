@@ -35,8 +35,87 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
 }
 
 
+# Gmail only accepts label colors from this fixed palette (Gmail API, LabelColor).
+GMAIL_LABEL_COLORS = frozenset(
+    """
+    #000000 #434343 #666666 #999999 #cccccc #efefef #f3f3f3 #ffffff #fb4c2f #ffad47 #fad165 #16a766 #43d692
+    #4a86e8 #a479e2 #f691b3 #f6c5be #ffe6c7 #fef1d1 #b9e4d0 #c6f3de #c9daf8 #e4d7f5 #fcdee8 #efa093 #ffd6a2
+    #fce8b3 #89d3b2 #a0eac9 #a4c2f4 #d0bcf1 #fbc8d9 #e66550 #ffbc6b #fcda83 #44b984 #68dfa9 #6d9eeb #b694e8
+    #f7a7c0 #cc3a21 #eaa041 #f2c960 #149e60 #3dc789 #3c78d8 #8e63ce #e07798 #ac2b16 #cf8933 #d5ae49 #0b804b
+    #2a9c68 #285bac #653e9b #b65775 #822111 #a46a21 #aa8831 #076239 #1a764d #1c4587 #41236d #83334c #464646
+    #e7e7e7 #0d3472 #b6cff5 #0d3b44 #98d7e4 #3d188e #e3d7ff #711a36 #fbd3e0 #8a1c0a #f2b2a8 #7a2e0b #ffc8af
+    #7a4706 #ffdeb5 #594c05 #fbe983 #684e07 #fdedc1 #0b4f30 #b3efd3 #04502e #a2dcc1 #c2c2c2 #4986e7 #2da2bb
+    #b99aff #994a64 #f691b2 #ff7537 #ffad46 #662e37 #ebdbde #cca6ac #094228 #42d692 #16a765 #757575 #1e53b8
+    #007286 #7858c3 #c2185b #d93025 #54240e #633e04 #521d28 #202124 #083018
+    """.split()
+)
+
+# (background, text). Categories are strong colors; topic tags are light tints
+# so the category still stands out in a message list.
+DEFAULT_LABEL_COLORS: dict[str, tuple[str, str]] = {
+    "needs me": ("#fb4c2f", "#ffffff"),
+    "fyi": ("#4a86e8", "#ffffff"),
+    "newsletter": ("#fad165", "#000000"),
+    "receipt": ("#16a766", "#ffffff"),
+    "junk-ish": ("#cccccc", "#434343"),
+    "brief": ("#8e63ce", "#ffffff"),
+    "drafted": ("#ffad47", "#ffffff"),
+    "mute": ("#666666", "#ffffff"),
+    "purchases": ("#a0eac9", "#0b804b"),
+    "deliveries": ("#ffd6a2", "#a46a21"),
+    "tickets & events": ("#fbc8d9", "#b65775"),
+    "travel": ("#a4c2f4", "#1c4587"),
+    "bills & payments": ("#fce8b3", "#aa8831"),
+    "account security": ("#efa093", "#822111"),
+}
+# Light tints handed out, in order, to your own tags that have no color set.
+TAG_COLOR_CYCLE: list[tuple[str, str]] = [
+    ("#d0bcf1", "#41236d"),
+    ("#98d7e4", "#0d3b44"),
+    ("#fbe983", "#594c05"),
+    ("#b3efd3", "#04502e"),
+    ("#ffc8af", "#7a2e0b"),
+    ("#e3d7ff", "#3d188e"),
+    ("#b6cff5", "#0d3472"),
+    ("#fbd3e0", "#711a36"),
+    ("#f2b2a8", "#8a1c0a"),
+    ("#ffdeb5", "#7a4706"),
+    ("#fdedc1", "#684e07"),
+    ("#a2dcc1", "#0b4f30"),
+]
+
+
+def text_color_for(background: str) -> str:
+    """Black or white, whichever reads better on this background."""
+    h = background.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
+    return "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
+
+
 class LabelsConfig(BaseModel):
     prefix: str = "Inboxish"
+    # Give inboxish's Gmail labels colors. Only labels that have NO color yet are
+    # colored, so a color you pick in Gmail is never overwritten.
+    colors: bool = True
+    # Your own picks, by label name without the prefix ("Needs me", "Pets"):
+    # a background color from Gmail's palette. These are applied even over a
+    # color set in Gmail.
+    custom_colors: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("custom_colors", mode="before")
+    @classmethod
+    def _colors(cls, v):
+        out: dict[str, str] = {}
+        for name, color in (v or {}).items():
+            c = str(color).strip().lower()
+            if not c.startswith("#"):
+                c = "#" + c
+            if c not in GMAIL_LABEL_COLORS:
+                raise ValueError(
+                    "a custom label color isn't one Gmail allows; pick from Gmail's label color palette (see docs/SETUP.md)"
+                )
+            out[" ".join(str(name).split()).lower()] = c
+        return out
 
 
 class TriageConfig(BaseModel):
@@ -46,6 +125,9 @@ class TriageConfig(BaseModel):
     archive: dict[str, bool] = Field(
         default_factory=lambda: {"newsletter": False, "receipt": False, "junk": False}
     )
+    # Also archive mail carrying any of these topic tags (e.g. ["Fashion & Beauty"]).
+    # Same safety rules as above: never "Needs me", never mail that needs a reply.
+    archive_tags: list[str] = Field(default_factory=list)
     min_confidence_to_archive: float = 0.85
     mark_read_on_archive: bool = False
     feedback_window_days: int = 14  # how far back to look for your label corrections
@@ -60,6 +142,11 @@ class TriageConfig(BaseModel):
                 raise ValueError("Refusing to auto-archive 'needs_me' mail.")
             out[cat.value] = bool(enabled)
         return out
+
+    @field_validator("archive_tags", mode="before")
+    @classmethod
+    def _archive_tags(cls, v):
+        return [str(x) for x in _as_list(v) if str(x).strip()]
 
     def should_archive(self, category: Category) -> bool:
         return bool(self.archive.get(category.value, False))
@@ -295,6 +382,36 @@ class DigestConfig(BaseModel):
 class UnsubscribeConfig(BaseModel):
     min_messages: int = 3
     window_days: int = 45
+    max_suggestions: int = Field(default=15, ge=1, le=100)
+    # Ask Gmail how many of each sender's emails you actually opened.
+    check_opens: bool = True
+    # Never suggest these: addresses or @domains (wildcards allowed).
+    keep: list[str] = Field(default_factory=list)
+
+    @field_validator("keep", mode="before")
+    @classmethod
+    def _keep(cls, v):
+        return [str(x).strip().lower() for x in _as_list(v) if str(x).strip()]
+
+    def keeps(self, sender: str) -> bool:
+        s = sender.lower()
+        dom = s.rsplit("@", 1)[-1]
+        for p in self.keep:
+            if p.startswith("@") and (dom == p[1:] or fnmatch.fnmatch(dom, p[1:])):
+                return True
+            if fnmatch.fnmatch(s, p):
+                return True
+        return False
+
+
+class MuteConfig(BaseModel):
+    """Put the label "Inboxish/Mute" on any email (from your phone, too) and
+    everything from that sender skips your inbox from then on. Remove the label
+    to undo."""
+
+    action: Literal["archive", "trash"] = "archive"  # trash = Gmail Trash, emptied after 30 days
+    mark_read: bool = True
+    clear_inbox: bool = True  # also clear what's already in your inbox from them
 
 
 class PrivacyConfig(BaseModel):
@@ -327,6 +444,7 @@ class Config(BaseModel):
     drafts: DraftsConfig = Field(default_factory=DraftsConfig)
     digest: DigestConfig = Field(default_factory=DigestConfig)
     unsubscribe: UnsubscribeConfig = Field(default_factory=UnsubscribeConfig)
+    mute: MuteConfig = Field(default_factory=MuteConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     # Extra topic labels on top of the five categories. Yours are added to the
     # built-in set (same name = yours replaces it); default_tags: false drops the built-ins.
@@ -335,7 +453,7 @@ class Config(BaseModel):
 
     @model_validator(mode="after")
     def _check_tag_names(self):
-        reserved = {t.lower() for t in CATEGORY_TITLE_SET} | {"brief", "drafted"}
+        reserved = {t.lower() for t in CATEGORY_TITLE_SET} | {"brief", "drafted", "mute"}
         seen: set[str] = set()
         for t in self.tags:
             low = t.name.lower()
@@ -344,6 +462,9 @@ class Config(BaseModel):
             if low in seen:
                 raise ValueError("two tags have the same name")
             seen.add(low)
+        names = {t.name.lower() for t in self.active_tags}
+        if any(" ".join(n.split()).lower() not in names for n in self.triage.archive_tags):
+            raise ValueError("triage.archive_tags names a tag that doesn't exist (check the spelling)")
         return self
 
     @model_validator(mode="before")
@@ -387,6 +508,10 @@ class Config(BaseModel):
         return f"{self.labels.prefix}/Drafted"
 
     @property
+    def mute_label(self) -> str:
+        return f"{self.labels.prefix}/Mute"
+
+    @property
     def active_tags(self) -> list[Tag]:
         mine = {t.name.lower() for t in self.tags}
         base = [Tag.model_validate(d) for d in DEFAULT_TAGS if d["name"].lower() not in mine] if self.default_tags else []
@@ -401,7 +526,40 @@ class Config(BaseModel):
 
     @property
     def all_labels(self) -> list[str]:
-        return self.category_labels + [self.tag_label(t.name) for t in self.active_tags] + [self.brief_label, self.drafted_label]
+        return (
+            self.category_labels
+            + [self.tag_label(t.name) for t in self.active_tags]
+            + [self.brief_label, self.drafted_label, self.mute_label]
+        )
+
+    def archive_tag(self, tags: list[str]) -> bool:
+        wanted = {" ".join(n.split()).lower() for n in self.triage.archive_tags}
+        return any(t.lower() in wanted for t in tags)
+
+    def label_colors(self) -> tuple[dict[str, tuple[str, str]], set[str]]:
+        """({full label name: (background, text)}, names whose color is forced).
+
+        Forced = you set it in ``labels.custom_colors``; the rest only fill in
+        labels that have no color yet."""
+        if not self.labels.colors:
+            return {}, set()
+        out: dict[str, tuple[str, str]] = {}
+        forced: set[str] = set()
+        custom = self.labels.custom_colors
+        short = [c.title for c in Category] + ["Brief", "Drafted", "Mute"] + [t.name for t in self.active_tags]
+        cycle = 0
+        for name in short:
+            key = name.lower()
+            full = f"{self.labels.prefix}/{name}"
+            if key in custom:
+                out[full] = (custom[key], text_color_for(custom[key]))
+                forced.add(full)
+            elif key in DEFAULT_LABEL_COLORS:
+                out[full] = DEFAULT_LABEL_COLORS[key]
+            else:
+                out[full] = TAG_COLOR_CYCLE[cycle % len(TAG_COLOR_CYCLE)]
+                cycle += 1
+        return out, forced
 
     def is_vip(self, sender: str) -> bool:
         s = sender.lower()
