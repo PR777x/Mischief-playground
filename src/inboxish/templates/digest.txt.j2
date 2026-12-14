@@ -1,0 +1,32 @@
+Your newsletter week - ending {{ d.local_date.strftime('%B %-d') }}
+{{ d.total }} newsletters from {{ d.groups|length }} senders{% if d.junk_count %}, plus {{ d.junk_count }} promotional emails{% endif %}.
+{% if d.overview %}
+
+{{ d.overview }}
+{% endif %}
+{% if d.highlights %}
+
+WORTH YOUR TIME
+{% for h in d.highlights %}
+- [{{ h.source }}] {{ h.headline }}
+  {{ h.why_it_matters }}
+{% endfor %}
+{% endif %}
+{% if d.groups %}
+
+EVERYTHING, BY SENDER
+{% for g in d.groups %}
+{{ g.display }} ({{ g.messages|length }})
+{% for m in g.messages[:6] %}
+  - {{ m.subject or '(no subject)' }}
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% if d.unsubscribe %}
+
+CONSIDER UNSUBSCRIBING
+{% for u in d.unsubscribe %}
+- {{ u.sender_name or u.sender }}: {{ u.count }} emails, {{ u.unread_count }} arrived unread{% if u.unsubscribe_url %} - {{ u.unsubscribe_url }}{% elif u.unsubscribe_mailto %} - {{ u.unsubscribe_mailto }}{% endif %}
+
+{% endfor %}
+{% endif %}

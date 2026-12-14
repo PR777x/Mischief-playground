@@ -1,0 +1,142 @@
+"""In-memory providers used by tests and `inboxish demo`. They behave like
+Gmail closely enough that the pipeline can't tell the difference, and they
+record every mutation so tests can assert on exactly what happened."""
+
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
+
+from ..models import CalendarEvent, Email
+
+
+@dataclass
+class SentEmail:
+    id: str
+    to: str
+    subject: str
+    html: str
+    text: str
+    labels: list[str]
+
+
+@dataclass
+class FakeDraft:
+    id: str
+    message_id: str
+    thread_id: str
+    body: str
+
+
+@dataclass
+class FakeMailProvider:
+    address: str = "me@example.com"
+    messages: dict[str, Email] = field(default_factory=dict)
+    user_labels: set[str] = field(default_factory=set)
+    sent: list[SentEmail] = field(default_factory=list)
+    drafts: list[FakeDraft] = field(default_factory=list)
+    modifications: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = field(default_factory=list)
+    now: datetime | None = None  # freeze "now" for deterministic tests
+    _ids: itertools.count = field(default_factory=lambda: itertools.count(1))
+    fail_on: set[str] = field(default_factory=set)  # message ids whose get_message raises
+
+    # ---- helpers for tests / demo ------------------------------------------
+    def add(self, email: Email) -> Email:
+        if "INBOX" not in email.labels and "SENT" not in email.labels:
+            email.labels = ["INBOX", *email.labels]
+        self.messages[email.id] = email
+        return email
+
+    def _now(self) -> datetime:
+        return self.now or datetime.now(timezone.utc)
+
+    def _within(self, e: Email, days: int) -> bool:
+        return e.date >= self._now() - timedelta(days=days)
+
+    # ---- MailProvider -------------------------------------------------------
+    def my_address(self) -> str:
+        return self.address
+
+    def list_inbox_ids(self, newer_than_days: int, max_results: int = 200) -> list[str]:
+        msgs = [e for e in self.messages.values() if "INBOX" in e.labels and self._within(e, newer_than_days)]
+        msgs.sort(key=lambda e: e.date, reverse=True)
+        return [e.id for e in msgs[:max_results]]
+
+    def list_ids_with_label(
+        self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500
+    ) -> list[str]:
+        out = []
+        for e in sorted(self.messages.values(), key=lambda e: e.date, reverse=True):
+            if label not in e.labels or not self._within(e, newer_than_days):
+                continue
+            if unread is True and "UNREAD" not in e.labels:
+                continue
+            if unread is False and "UNREAD" in e.labels:
+                continue
+            out.append(e.id)
+        return out[:max_results]
+
+    def get_message(self, msg_id: str) -> Email:
+        if msg_id in self.fail_on:
+            raise RuntimeError(f"simulated fetch failure for {msg_id}")
+        e = self.messages[msg_id]
+        return replace(e, labels=list(e.labels), headers=dict(e.headers))
+
+    def get_labels(self, msg_ids: list[str]) -> dict[str, list[str]]:
+        return {i: list(self.messages[i].labels) for i in msg_ids if i in self.messages}
+
+    def ensure_labels(self, names: list[str]) -> None:
+        self.user_labels.update(names)
+
+    def modify(self, msg_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
+        add = list(add or [])
+        remove = list(remove or [])
+        for name in add:
+            if name not in ("INBOX", "UNREAD", "STARRED", "IMPORTANT") and name not in self.user_labels:
+                raise KeyError(f"label {name!r} does not exist (call ensure_labels first)")
+        e = self.messages[msg_id]
+        labels = [label for label in e.labels if label not in remove]
+        for name in add:
+            if name not in labels:
+                labels.append(name)
+        e.labels = labels
+        self.modifications.append((msg_id, tuple(add), tuple(remove)))
+
+    def thread_has_reply_from_me(self, thread_id: str, after: datetime) -> bool:
+        return any(
+            e.thread_id == thread_id and e.sender == self.address and e.date > after for e in self.messages.values()
+        )
+
+    def get_thread(self, thread_id: str) -> list[Email]:
+        return sorted((e for e in self.messages.values() if e.thread_id == thread_id), key=lambda e: e.date)
+
+    def create_draft(self, reply_to: Email, body_text: str) -> str:
+        d = FakeDraft(id=f"draft-{next(self._ids)}", message_id=reply_to.id, thread_id=reply_to.thread_id, body=body_text)
+        self.drafts.append(d)
+        return d.id
+
+    def send_email(self, to: str, subject: str, html: str, text: str, labels: list[str] | None = None) -> str:
+        mid = f"sent-{next(self._ids)}"
+        self.sent.append(SentEmail(mid, to, subject, html, text, list(labels or [])))
+        # Like Gmail, a message to yourself also lands in your inbox.
+        if to.lower() == self.address:
+            self.messages[mid] = Email(
+                id=mid,
+                thread_id=mid,
+                sender=self.address,
+                subject=subject,
+                date=self._now(),
+                snippet=text[:120],
+                body_text=text,
+                labels=["INBOX", "SENT", *(labels or [])],
+            )
+        return mid
+
+
+@dataclass
+class FakeCalendarProvider:
+    events: list[CalendarEvent] = field(default_factory=list)
+
+    def events_between(self, start: datetime, end: datetime) -> list[CalendarEvent]:
+        return sorted((e for e in self.events if e.start < end and e.end > start), key=lambda e: e.start)

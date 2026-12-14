@@ -1,0 +1,81 @@
+# inboxish configuration
+# ----------------------
+# Every setting is optional; the defaults are safe (label only, never archive,
+# never send anything except your own brief/digest to you).
+#
+# Public repo? Don't commit your real config. Paste it into the GitHub Actions
+# secret INBOXISH_CONFIG instead (the workflow reads it from there).
+
+# Your timezone (IANA name). Used for the brief/digest times and dates.
+timezone: America/New_York
+
+labels:
+  prefix: Inboxish          # labels look like "Inboxish/Needs me", "Inboxish/FYI", ...
+
+triage:
+  lookback_days: 2          # how far back each run looks for new inbox mail
+  max_per_run: 100
+  # Auto-archive per category. Start with everything false, watch the labels
+  # for a week, then turn on the ones you trust. Archived mail stays in
+  # "All Mail" and keeps its label; nothing is ever deleted.
+  archive:
+    newsletter: false
+    receipt: false
+    junk: false
+  min_confidence_to_archive: 0.85
+  mark_read_on_archive: false
+  feedback_window_days: 14  # how far back to look for label fixes you made in Gmail
+
+# Always "Needs me". Globs allowed.
+vip_senders:
+  # - boss@company.com
+  # - "*@my-family-domain.com"
+
+# Your own rules win over the AI. First match wins; all given conditions must match.
+rules:
+  # - name: GitHub notifications
+  #   from: "notifications@github.com"
+  #   category: fyi
+  # - name: Invoices to the finance alias
+  #   to: "finance@mycompany.com"
+  #   category: needs_me
+  # - name: Conference spam
+  #   subject_contains: "call for speakers"
+  #   category: junk
+
+llm:
+  enabled: true                       # false = free, rules-only mode
+  classify_model: claude-haiku-5-5    # cheap and fast; only unsure mail is sent
+  draft_model: claude-opus-5-5        # reply drafts are worth the better model
+  summary_model: claude-haiku-5-5     # weekly digest highlights
+  monthly_budget_usd: 5.00            # hard stop: rules-only for the rest of the month once reached
+  max_body_chars: 4000                # per email sent to the model
+  batch_size: 8
+  skip_llm_above_confidence: 0.9
+
+brief:
+  enabled: true
+  time: "07:00"             # local time; sent on the first run after this
+  to: ""                    # default: your own address
+  include_calendar: true
+  lookback_hours: 24
+  max_fyi: 8
+
+drafts:
+  enabled: true             # drafts are saved in Gmail Drafts; NEVER sent automatically
+  max_per_run: 3
+  tone: "friendly, clear and concise"
+  signature: ""
+  about_me: ""              # e.g. "I run product at a 20-person startup; I'm direct and brief."
+
+digest:
+  enabled: true
+  day: sunday
+  time: "09:00"
+
+unsubscribe:
+  min_messages: 3           # suggest senders with at least this many emails...
+  window_days: 45           # ...in this many days
+
+privacy:
+  log_content: auto         # auto = never log subjects/senders inside GitHub Actions

@@ -1,0 +1,193 @@
+"""Core data types shared by every part of inboxish.
+
+Nothing in here talks to Gmail, Claude or the database; these are plain
+dataclasses so that providers, classifiers, the pipeline and the dashboard
+can all be tested against each other without network access.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from enum import Enum
+from typing import Any
+
+
+class Category(str, Enum):
+    """The five buckets every inbox message ends up in."""
+
+    NEEDS_ME = "needs_me"
+    FYI = "fyi"
+    NEWSLETTER = "newsletter"
+    RECEIPT = "receipt"
+    JUNK = "junk"
+
+    @property
+    def title(self) -> str:
+        return CATEGORY_TITLES[self]
+
+    @classmethod
+    def parse(cls, value: str | "Category") -> "Category":
+        if isinstance(value, Category):
+            return value
+        v = str(value).strip().lower().replace("-", "_").replace(" ", "_")
+        aliases = {
+            "needs_reply": "needs_me",
+            "action": "needs_me",
+            "important": "needs_me",
+            "info": "fyi",
+            "newsletters": "newsletter",
+            "receipts": "receipt",
+            "junk_ish": "junk",
+            "promo": "junk",
+            "promotions": "junk",
+            "spam": "junk",
+        }
+        v = aliases.get(v, v)
+        return cls(v)
+
+
+CATEGORY_TITLES: dict[Category, str] = {
+    Category.NEEDS_ME: "Needs me",
+    Category.FYI: "FYI",
+    Category.NEWSLETTER: "Newsletter",
+    Category.RECEIPT: "Receipt",
+    Category.JUNK: "Junk-ish",
+}
+
+# Order used when displaying categories (most important first).
+CATEGORY_ORDER: list[Category] = [
+    Category.NEEDS_ME,
+    Category.FYI,
+    Category.RECEIPT,
+    Category.NEWSLETTER,
+    Category.JUNK,
+]
+
+
+@dataclass
+class Email:
+    """A single message as inboxish sees it (provider-independent)."""
+
+    id: str
+    thread_id: str
+    sender: str  # bare, lower-cased address: "jane@example.com"
+    subject: str
+    date: datetime  # timezone-aware
+    sender_name: str = ""
+    to: list[str] = field(default_factory=list)
+    cc: list[str] = field(default_factory=list)
+    snippet: str = ""
+    body_text: str = ""
+    labels: list[str] = field(default_factory=list)  # label NAMES, incl. system labels like INBOX/UNREAD
+    headers: dict[str, str] = field(default_factory=dict)  # lower-cased header name -> value
+    has_attachments: bool = False
+
+    @property
+    def is_unread(self) -> bool:
+        return "UNREAD" in self.labels
+
+    @property
+    def in_inbox(self) -> bool:
+        return "INBOX" in self.labels
+
+    @property
+    def sender_domain(self) -> str:
+        return self.sender.rsplit("@", 1)[-1] if "@" in self.sender else ""
+
+    @property
+    def list_unsubscribe(self) -> str:
+        return self.headers.get("list-unsubscribe", "")
+
+    def header(self, name: str) -> str:
+        return self.headers.get(name.lower(), "")
+
+
+@dataclass
+class Deadline:
+    description: str
+    due: str  # ISO date "YYYY-MM-DD" (or datetime string); kept as text so LLM output round-trips safely
+
+    def due_date(self) -> date | None:
+        try:
+            return date.fromisoformat(self.due[:10])
+        except (ValueError, TypeError):
+            return None
+
+
+@dataclass
+class PackageInfo:
+    carrier: str = ""
+    tracking_number: str = ""
+    status: str = ""  # e.g. "shipped", "out for delivery", "delivered"
+    eta: str = ""  # ISO date if known
+
+    def is_delivered(self) -> bool:
+        return "deliver" in self.status.lower() and "out for" not in self.status.lower()
+
+
+@dataclass
+class Classification:
+    category: Category
+    confidence: float
+    source: str  # "learned", "rule:<name>", "heuristic:<name>", "llm", "fallback"
+    reason: str = ""
+    needs_reply: bool = False
+    summary: str = ""
+    deadlines: list[Deadline] = field(default_factory=list)
+    package: PackageInfo | None = None
+
+    def to_json_fields(self) -> dict[str, Any]:
+        return {
+            "deadlines_json": json.dumps([asdict(d) for d in self.deadlines]),
+            "package_json": json.dumps(asdict(self.package)) if self.package else "",
+        }
+
+
+@dataclass
+class CalendarEvent:
+    title: str
+    start: datetime
+    end: datetime
+    all_day: bool = False
+    location: str = ""
+    link: str = ""
+
+
+@dataclass
+class Decision:
+    """What the pipeline did (or would do, in dry-run) with one message."""
+
+    email: Email
+    classification: Classification
+    labels_added: list[str] = field(default_factory=list)
+    archived: bool = False
+    drafted: bool = False
+    skipped_reason: str = ""
+
+
+@dataclass
+class RunStats:
+    kind: str = "triage"
+    processed: int = 0
+    skipped: int = 0
+    archived: int = 0
+    drafted: int = 0
+    corrections_learned: int = 0
+    llm_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    errors: int = 0
+    by_category: dict[str, int] = field(default_factory=dict)
+    dry_run: bool = False
+
+    def count(self, category: Category) -> None:
+        self.by_category[category.value] = self.by_category.get(category.value, 0) + 1
+
+    def add_usage(self, calls: int, input_tokens: int, output_tokens: int, cost: float) -> None:
+        self.llm_calls += calls
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+        self.cost_usd += cost

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+# local state & secrets - never commit
+*.db
+*.db-journal
+*.db.enc
+token.json
+credentials.json
+client_secret*.json
+.env
+config.yaml
+out/

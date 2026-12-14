@@ -1,0 +1,437 @@
+"""SQLite state: what was decided, what you corrected, what it cost.
+
+The database is small (metadata + one-line summaries, never full bodies) and,
+when running on GitHub Actions, is encrypted at rest between runs
+(see crypto.py).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Iterator
+
+from .models import Category, Classification, Deadline, Email, PackageInfo, RunStats
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    sender_name TEXT DEFAULT '',
+    subject TEXT DEFAULT '',
+    date TEXT NOT NULL,
+    category TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    source TEXT NOT NULL,
+    reason TEXT DEFAULT '',
+    needs_reply INTEGER DEFAULT 0,
+    summary TEXT DEFAULT '',
+    deadlines_json TEXT DEFAULT '[]',
+    package_json TEXT DEFAULT '',
+    list_unsubscribe TEXT DEFAULT '',
+    unread_at_classify INTEGER DEFAULT 1,
+    archived INTEGER DEFAULT 0,
+    drafted INTEGER DEFAULT 0,
+    corrected_to TEXT DEFAULT NULL,
+    processed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
+CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category);
+CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender);
+
+CREATE TABLE IF NOT EXISTS learned_rules (
+    key TEXT PRIMARY KEY,          -- "sender:jane@x.com" or "domain:x.com"
+    category TEXT NOT NULL,
+    hits INTEGER DEFAULT 0,        -- times the rule was applied
+    source TEXT DEFAULT 'feedback',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS corrections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    from_category TEXT NOT NULL,
+    to_category TEXT NOT NULL,
+    source TEXT DEFAULT 'gmail',
+    at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    processed INTEGER DEFAULT 0,
+    archived INTEGER DEFAULT 0,
+    drafted INTEGER DEFAULT 0,
+    corrections_learned INTEGER DEFAULT 0,
+    llm_calls INTEGER DEFAULT 0,
+    input_tokens INTEGER DEFAULT 0,
+    output_tokens INTEGER DEFAULT 0,
+    cost_usd REAL DEFAULT 0,
+    errors INTEGER DEFAULT 0,
+    by_category TEXT DEFAULT '{}',
+    dry_run INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS drafts (
+    message_id TEXT PRIMARY KEY,
+    draft_id TEXT NOT NULL,
+    model TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+@dataclass
+class StoredMessage:
+    id: str
+    thread_id: str
+    sender: str
+    sender_name: str
+    subject: str
+    date: datetime
+    category: Category
+    confidence: float
+    source: str
+    reason: str
+    needs_reply: bool
+    summary: str
+    deadlines: list[Deadline]
+    package: PackageInfo | None
+    list_unsubscribe: str
+    unread_at_classify: bool
+    archived: bool
+    drafted: bool
+    corrected_to: Category | None
+    processed_at: datetime
+
+    @property
+    def effective_category(self) -> Category:
+        return self.corrected_to or self.category
+
+    @property
+    def gmail_url(self) -> str:
+        return f"https://mail.google.com/mail/u/0/#all/{self.thread_id}"
+
+
+def _row_to_msg(r: sqlite3.Row) -> StoredMessage:
+    deadlines = [Deadline(**d) for d in json.loads(r["deadlines_json"] or "[]")]
+    pkg = PackageInfo(**json.loads(r["package_json"])) if r["package_json"] else None
+    return StoredMessage(
+        id=r["id"],
+        thread_id=r["thread_id"],
+        sender=r["sender"],
+        sender_name=r["sender_name"] or "",
+        subject=r["subject"] or "",
+        date=datetime.fromisoformat(r["date"]),
+        category=Category(r["category"]),
+        confidence=r["confidence"],
+        source=r["source"],
+        reason=r["reason"] or "",
+        needs_reply=bool(r["needs_reply"]),
+        summary=r["summary"] or "",
+        deadlines=deadlines,
+        package=pkg,
+        list_unsubscribe=r["list_unsubscribe"] or "",
+        unread_at_classify=bool(r["unread_at_classify"]),
+        archived=bool(r["archived"]),
+        drafted=bool(r["drafted"]),
+        corrected_to=Category(r["corrected_to"]) if r["corrected_to"] else None,
+        processed_at=datetime.fromisoformat(r["processed_at"]),
+    )
+
+
+class Store:
+    def __init__(self, path: str | Path = "inboxish.db"):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(self.path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        try:
+            yield self.conn
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    # ---- kv ---------------------------------------------------------------
+    def get(self, key: str, default: str | None = None) -> str | None:
+        r = self.conn.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else default
+
+    def set(self, key: str, value: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )
+
+    # ---- messages ---------------------------------------------------------
+    def has_message(self, msg_id: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM messages WHERE id=?", (msg_id,)).fetchone() is not None
+
+    def known_ids(self, ids: list[str]) -> set[str]:
+        if not ids:
+            return set()
+        out: set[str] = set()
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            q = f"SELECT id FROM messages WHERE id IN ({','.join('?' * len(chunk))})"
+            out.update(r["id"] for r in self.conn.execute(q, chunk))
+        return out
+
+    def save_decision(
+        self,
+        email: Email,
+        cls: Classification,
+        archived: bool = False,
+        drafted: bool = False,
+    ) -> None:
+        f = cls.to_json_fields()
+        with self.tx() as c:
+            c.execute(
+                """INSERT INTO messages(id,thread_id,sender,sender_name,subject,date,category,confidence,source,
+                       reason,needs_reply,summary,deadlines_json,package_json,list_unsubscribe,unread_at_classify,
+                       archived,drafted,processed_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET category=excluded.category, confidence=excluded.confidence,
+                       source=excluded.source, reason=excluded.reason, needs_reply=excluded.needs_reply,
+                       summary=excluded.summary, deadlines_json=excluded.deadlines_json,
+                       package_json=excluded.package_json, archived=excluded.archived,
+                       drafted=MAX(drafted, excluded.drafted), processed_at=excluded.processed_at""",
+                (
+                    email.id,
+                    email.thread_id,
+                    email.sender,
+                    email.sender_name,
+                    email.subject,
+                    _iso(email.date),
+                    cls.category.value,
+                    float(cls.confidence),
+                    cls.source,
+                    cls.reason,
+                    int(cls.needs_reply),
+                    cls.summary,
+                    f["deadlines_json"],
+                    f["package_json"],
+                    email.list_unsubscribe,
+                    int(email.is_unread),
+                    int(archived),
+                    int(drafted),
+                    _iso(utcnow()),
+                ),
+            )
+
+    def mark_drafted(self, msg_id: str, draft_id: str, model: str) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE messages SET drafted=1 WHERE id=?", (msg_id,))
+            c.execute(
+                "INSERT OR REPLACE INTO drafts(message_id,draft_id,model,created_at) VALUES(?,?,?,?)",
+                (msg_id, draft_id, model, _iso(utcnow())),
+            )
+
+    def get_message(self, msg_id: str) -> StoredMessage | None:
+        r = self.conn.execute("SELECT * FROM messages WHERE id=?", (msg_id,)).fetchone()
+        return _row_to_msg(r) if r else None
+
+    def messages(
+        self,
+        since: datetime | None = None,
+        category: Category | None = None,
+        sender: str | None = None,
+        limit: int = 500,
+        search: str | None = None,
+        offset: int = 0,
+    ) -> list[StoredMessage]:
+        q = "SELECT * FROM messages WHERE 1=1"
+        args: list = []
+        if since:
+            q += " AND date >= ?"
+            args.append(_iso(since))
+        if category:
+            q += " AND COALESCE(corrected_to, category) = ?"
+            args.append(category.value)
+        if sender:
+            q += " AND sender = ?"
+            args.append(sender.lower())
+        if search:
+            q += " AND (subject LIKE ? OR sender LIKE ? OR summary LIKE ?)"
+            like = f"%{search}%"
+            args += [like, like, like]
+        q += " ORDER BY date DESC LIMIT ? OFFSET ?"
+        args += [limit, max(0, int(offset))]
+        return [_row_to_msg(r) for r in self.conn.execute(q, args)]
+
+    def drafts(self, limit: int = 100) -> list[tuple[StoredMessage, str, str]]:
+        rows = self.conn.execute(
+            "SELECT d.draft_id, d.created_at, m.* FROM drafts d JOIN messages m ON m.id=d.message_id "
+            "ORDER BY d.created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [(_row_to_msg(r), r["draft_id"], r["created_at"]) for r in rows]
+
+    # ---- corrections & learned rules --------------------------------------
+    def record_correction(self, msg_id: str, to_category: Category, source: str = "gmail") -> bool:
+        """Record that the user moved a message to another category.
+        Returns True if this changed anything."""
+        m = self.get_message(msg_id)
+        if not m or m.effective_category == to_category:
+            return False
+        with self.tx() as c:
+            c.execute("UPDATE messages SET corrected_to=? WHERE id=?", (to_category.value, msg_id))
+            c.execute(
+                "INSERT INTO corrections(message_id,sender,from_category,to_category,source,at) VALUES(?,?,?,?,?,?)",
+                (msg_id, m.sender, m.effective_category.value, to_category.value, source, _iso(utcnow())),
+            )
+        self.learn_from_correction(m.sender, to_category, source)
+        return True
+
+    def learn_from_correction(self, sender: str, category: Category, source: str = "feedback") -> None:
+        """One correction teaches a sender rule. Two or more senders from the
+        same domain corrected to the same category teach a domain rule."""
+        now = _iso(utcnow())
+        self.upsert_rule(f"sender:{sender.lower()}", category, source)
+        domain = sender.rsplit("@", 1)[-1].lower() if "@" in sender else ""
+        if not domain or domain in _FREEMAIL:
+            return
+        rows = self.conn.execute(
+            "SELECT DISTINCT sender FROM corrections WHERE to_category=? AND sender LIKE ?",
+            (category.value, f"%@{domain}"),
+        ).fetchall()
+        if len(rows) >= 2:
+            self.upsert_rule(f"domain:{domain}", category, source)
+        _ = now
+
+    def upsert_rule(self, key: str, category: Category, source: str = "manual") -> None:
+        now = _iso(utcnow())
+        with self.tx() as c:
+            c.execute(
+                """INSERT INTO learned_rules(key,category,hits,source,created_at,updated_at) VALUES(?,?,0,?,?,?)
+                   ON CONFLICT(key) DO UPDATE SET category=excluded.category, source=excluded.source,
+                   updated_at=excluded.updated_at""",
+                (key, category.value, source, now, now),
+            )
+
+    def delete_rule(self, key: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM learned_rules WHERE key=?", (key,))
+
+    def learned_rules(self) -> dict[str, Category]:
+        return {r["key"]: Category(r["category"]) for r in self.conn.execute("SELECT key, category FROM learned_rules")}
+
+    def learned_rules_detail(self) -> list[dict]:
+        return [dict(r) for r in self.conn.execute("SELECT * FROM learned_rules ORDER BY updated_at DESC")]
+
+    def bump_rule_hit(self, key: str) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE learned_rules SET hits = hits + 1 WHERE key=?", (key,))
+
+    def corrections(self, limit: int = 100) -> list[dict]:
+        return [dict(r) for r in self.conn.execute("SELECT * FROM corrections ORDER BY at DESC LIMIT ?", (limit,))]
+
+    # ---- runs & spend -------------------------------------------------------
+    def start_run(self, kind: str, dry_run: bool = False) -> int:
+        with self.tx() as c:
+            cur = c.execute(
+                "INSERT INTO runs(kind, started_at, dry_run) VALUES(?,?,?)", (kind, _iso(utcnow()), int(dry_run))
+            )
+            return int(cur.lastrowid)
+
+    def finish_run(self, run_id: int, stats: RunStats) -> None:
+        with self.tx() as c:
+            c.execute(
+                """UPDATE runs SET finished_at=?, processed=?, archived=?, drafted=?, corrections_learned=?,
+                   llm_calls=?, input_tokens=?, output_tokens=?, cost_usd=?, errors=?, by_category=? WHERE id=?""",
+                (
+                    _iso(utcnow()),
+                    stats.processed,
+                    stats.archived,
+                    stats.drafted,
+                    stats.corrections_learned,
+                    stats.llm_calls,
+                    stats.input_tokens,
+                    stats.output_tokens,
+                    stats.cost_usd,
+                    stats.errors,
+                    json.dumps(stats.by_category),
+                    run_id,
+                ),
+            )
+
+    def runs(self, limit: int = 50) -> list[dict]:
+        return [dict(r) for r in self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def spend_this_month(self, now: datetime | None = None) -> float:
+        now = now or utcnow()
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        r = self.conn.execute(
+            "SELECT COALESCE(SUM(cost_usd),0) AS s FROM runs WHERE started_at >= ?", (_iso(start),)
+        ).fetchone()
+        return float(r["s"])
+
+    def category_counts(self, since: datetime) -> dict[str, int]:
+        rows = self.conn.execute(
+            "SELECT COALESCE(corrected_to, category) AS c, COUNT(*) AS n FROM messages WHERE date >= ? GROUP BY c",
+            (_iso(since),),
+        ).fetchall()
+        return {r["c"]: r["n"] for r in rows}
+
+    def accuracy(self, since: datetime | None = None) -> tuple[int, int]:
+        """(total classified, total corrected) - a rough accuracy signal."""
+        since = since or (utcnow() - timedelta(days=30))
+        r = self.conn.execute(
+            "SELECT COUNT(*) AS n, SUM(CASE WHEN corrected_to IS NOT NULL THEN 1 ELSE 0 END) AS c "
+            "FROM messages WHERE date >= ?",
+            (_iso(since),),
+        ).fetchone()
+        return int(r["n"] or 0), int(r["c"] or 0)
+
+
+# Never learn a whole-domain rule for shared consumer mail domains.
+_FREEMAIL = {
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "yahoo.com",
+    "icloud.com",
+    "me.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+    "fastmail.com",
+    "hey.com",
+}

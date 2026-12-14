@@ -1,0 +1,59 @@
+{{ b.greeting }}. {{ b.local_date.strftime('%A, %B %-d') }}
+
+{% if b.is_quiet %}
+Nothing needs you right now.
+{% endif %}
+{% if b.needs_reply %}
+WAITING ON YOUR REPLY ({{ b.needs_reply|length }})
+{% for m in b.needs_reply %}
+- {{ m.subject or '(no subject)' }} - {{ name_or_addr(m) }}, {{ localtime(m.date) }}{% if m.drafted %} [draft ready]{% endif %}
+
+  {% if m.summary %}{{ m.summary }}
+  {% endif %}{{ m.gmail_url }}
+{% endfor %}
+
+{% endif %}
+{% if b.needs_me_other %}
+ALSO NEEDS YOU ({{ b.needs_me_other|length }})
+{% for m in b.needs_me_other %}
+- {{ m.subject or '(no subject)' }} - {{ name_or_addr(m) }}{% if m.summary %}: {{ m.summary }}{% endif %}
+
+{% endfor %}
+
+{% endif %}
+{% if b.events or b.calendar_error %}
+TODAY'S CALENDAR ({{ b.events|length }})
+{% if b.calendar_error %}{{ b.calendar_error }}
+{% endif %}
+{% for ev in b.events %}
+- {% if ev.all_day %}All day{% else %}{{ localtime(ev.start, '%-I:%M %p') }}{% endif %}  {{ ev.title }}{% if ev.location %} ({{ ev.location }}){% endif %}
+
+{% endfor %}
+
+{% endif %}
+{% if b.deadlines %}
+DEADLINES THIS WEEK
+{% for d in b.deadlines %}
+- {% if d.days_left == 0 %}Today{% elif d.days_left == 1 %}Tomorrow{% else %}{{ d.due.strftime('%a %b %-d') }}{% endif %}: {{ d.description }} ({{ name_or_addr(d.message) }})
+{% endfor %}
+
+{% endif %}
+{% if b.packages %}
+PACKAGES
+{% for p in b.packages %}
+- [{{ p.status }}] {{ p.message.subject }}{% if p.carrier %} - {{ p.carrier }}{% endif %}{% if p.tracking_number %} {{ p.tracking_number }}{% endif %}
+
+{% endfor %}
+
+{% endif %}
+{% if b.fyi %}
+FYI SKIM ({{ b.fyi_total }})
+{% for m in b.fyi %}
+- {{ name_or_addr(m) }}: {{ m.summary or m.subject }}
+{% endfor %}
+
+{% endif %}
+--
+Last {{ config.brief.lookback_hours }}h: {% for c in categories %}{{ cat_title(c) }} {{ b.counts.get(c.value, 0) }}{% if not loop.last %}, {% endif %}{% endfor %}.
+AI spend this month: {{ money(b.spend_month) }} of {{ money(b.budget) }}.
+Wrong label? Move the message to the right {{ config.labels.prefix }}/... label in Gmail and inboxish learns the sender.
