@@ -50,6 +50,8 @@ jobs:
       STATE_DIR: ${{ github.workspace }}/.inboxish-state
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # nothing here pushes; don't leave a token on disk
 
       - uses: actions/setup-python@v5
         with:
@@ -64,7 +66,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .inboxish-state/inboxish.db.enc
-          key: inboxish-state-${{ github.run_id }}
+          key: inboxish-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: inboxish-state-
 
       - name: Decrypt state
@@ -102,24 +104,32 @@ jobs:
           inboxish "${args[@]}"
 
       - name: Encrypt state
+        id: encrypt
+        # Runs even if triage failed (so what was done is remembered), but a dry
+        # run's state is never kept, and nothing is saved unless this step itself
+        # produced a fresh encrypted file (e.g. not after a failed decrypt).
         if: always()
         env:
           INBOXISH_STATE_KEY: ${{ secrets.INBOXISH_STATE_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ -f "$STATE_DIR/inboxish.db" ]; then
-            inboxish state encrypt "$STATE_DIR/inboxish.db" "$STATE_DIR/inboxish.db.enc"
+            if [ "$DRY_RUN" != "true" ]; then
+              inboxish state encrypt "$STATE_DIR/inboxish.db" "$STATE_DIR/inboxish.db.enc"
+              echo "saved=true" >> "$GITHUB_OUTPUT"
+            fi
             rm -f "$STATE_DIR/inboxish.db"
           fi
 
       - name: Save encrypted state
-        if: always() && hashFiles('.inboxish-state/inboxish.db.enc') != ''
+        if: always() && steps.encrypt.outputs.saved == 'true'
         uses: actions/cache/save@v4
         with:
           path: .inboxish-state/inboxish.db.enc
-          key: inboxish-state-${{ github.run_id }}
+          key: inboxish-state-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload encrypted state (for the local dashboard)
-        if: always() && hashFiles('.inboxish-state/inboxish.db.enc') != ''
+        if: always() && steps.encrypt.outputs.saved == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: inboxish-state
@@ -129,13 +139,14 @@ jobs:
 
       - name: Keep the schedule alive
         # GitHub pauses scheduled workflows in repos with no activity for 60 days.
-        # Re-enabling once a day prevents that. Harmless if it fails.
+        # Re-enabling during one hour a day prevents that (scheduled runs are often
+        # late, so the whole hour counts; repeats are harmless). Harmless if it fails.
         if: github.event_name == 'schedule'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(date -u +%H)" = "06" ] && [ "$(date -u +%M)" -lt 15 ]; then
+          if [ "$(date -u +%H)" = "06" ]; then
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/inboxish.yml/enable" && echo "schedule kept alive"
           fi
 

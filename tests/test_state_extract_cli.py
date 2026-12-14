@@ -175,3 +175,78 @@ def test_cli_run_end_to_end_like_the_workflow(tmp_path, monkeypatch):
     # Dry run with --force-brief sends nothing
     assert main(["run", "--state", str(db), "--dry-run", "--force-brief"]) == 0
     assert len(mail.sent) == 1
+
+
+# ---- review fixes ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("raw,want", [
+    (7, "07:00"), ("7", "07:00"), ("7:30", "07:30"), ("07:00:00", "07:00"),
+    ("7am", "07:00"), ("7:30 pm", "19:30"), ("12am", "00:00"), (420, "07:00"),
+])
+def test_brief_time_forms(raw, want):
+    from inboxish.config import Config
+
+    assert Config.model_validate({"brief": {"time": raw}}).brief.time == want
+
+
+def test_unquoted_yaml_time_is_understood(monkeypatch):
+    from inboxish.config import load_config
+
+    monkeypatch.setenv("INBOXISH_CONFIG", "brief:\n  time: 07:00\ndigest:\n  day: Sun\n  time: 9am\n")
+    c = load_config()
+    assert c.brief.time == "07:00" and c.digest.day == "sunday" and c.digest.time == "09:00"
+
+
+@pytest.mark.parametrize("bad", ["25:00", "7:75", "noon", "13pm", 30])
+def test_bad_time_rejected(bad):
+    from pydantic import ValidationError
+
+    from inboxish.config import Config
+
+    with pytest.raises(ValidationError):
+        Config.model_validate({"brief": {"time": bad}})
+
+
+def test_config_errors_never_echo_values(monkeypatch, capsys):
+    secret = "pat-secret-sender@private.example"
+    monkeypatch.setenv("INBOXISH_CONFIG", f"timezone: {secret}\nbrief: {{time: '{secret}'}}\n")
+    assert main(["run", "--dry-run"]) == 2
+    err = capsys.readouterr().err
+    assert "timezone" in err and "brief.time" in err
+    assert secret not in err and "private" not in err
+
+
+def test_config_yaml_syntax_error_hides_text(monkeypatch, capsys):
+    monkeypatch.setenv("INBOXISH_CONFIG", "vip_senders: [boss@private.example\n")
+    assert main(["run", "--dry-run"]) == 2
+    err = capsys.readouterr().err
+    assert "not valid YAML" in err and "private" not in err
+
+
+def test_triage_crash_still_sends_brief(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from inboxish import cli, pipeline
+    from inboxish.demo import build_demo_mailbox, demo_calendar
+
+    now = datetime.now(timezone.utc)
+    mail, cal = build_demo_mailbox(now), demo_calendar(now)
+    monkeypatch.setattr(cli, "_providers", lambda args, config: (mail, cal))
+    monkeypatch.setattr(cli, "_llm", lambda config, disabled: None)
+
+    def boom(self):
+        raise RuntimeError("Subject: something private")
+
+    monkeypatch.setattr(pipeline.Pipeline, "run_triage", boom)
+    monkeypatch.setenv("INBOXISH_CONFIG", "timezone: UTC\nbrief: {time: '00:00'}\n")
+    assert main(["run", "--state", str(tmp_path / "s.db")]) == 1
+    assert len(mail.sent) == 1 and mail.sent[0].subject.startswith("Your inbox brief")
+
+
+def test_store_survives_extreme_dates(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from inboxish.store import _iso
+
+    assert _iso(datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=5)))).startswith("0001-01-01")
+    assert _iso(datetime(9999, 12, 31, 23, tzinfo=timezone(timedelta(hours=-5)))).startswith("9999-12-31")

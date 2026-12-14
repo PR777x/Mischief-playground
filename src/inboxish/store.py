@@ -102,7 +102,10 @@ def utcnow() -> datetime:
 def _iso(dt: datetime) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+    try:
+        return dt.astimezone(timezone.utc).isoformat()
+    except (OverflowError, ValueError):  # e.g. year 1 or 9999 with an offset
+        return (datetime.min if dt.year < 1000 else datetime.max).replace(tzinfo=timezone.utc).isoformat()
 
 
 @dataclass

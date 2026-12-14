@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 
 # Rule sources whose CATEGORY must win over Claude's opinion (you told us).
 AUTHORITATIVE_SOURCES = ("learned", "rule:")
+BULK = (Category.NEWSLETTER, Category.JUNK, Category.RECEIPT)
 
 
 @dataclass
@@ -33,6 +34,8 @@ class Pipeline:
     dry_run: bool = False
     now: datetime | None = None
     decisions: list[Decision] = field(default_factory=list)
+    _no_archive: set[str] = field(default_factory=set)  # Claude overruled the heuristics
+    _no_draft: set[str] = field(default_factory=set)  # heuristics saw bulk mail, Claude said "needs me"
 
     # ------------------------------------------------------------------ utils
     def _now(self) -> datetime:
@@ -106,7 +109,12 @@ class Pipeline:
             others = cats - {current}
             if len(others) != 1:
                 continue  # unchanged, or ambiguous (several new labels): don't guess
+            if stored.source == "existing-label" and current in cats:
+                continue  # several labels found after a state reset: not a correction
             new_cat = next(iter(others))
+            if self.dry_run:
+                learned += 1  # would learn; state is left untouched in a dry run
+                continue
             if self.store.record_correction(mid, new_cat, source="gmail"):
                 learned += 1
                 if current in cats and not self.dry_run:
@@ -122,10 +130,13 @@ class Pipeline:
     # ---------------------------------------------------------------- fetch
     def _fetch_new(self, stats: RunStats) -> list[Email]:
         cfg = self.config.triage
-        ids = self.mail.list_inbox_ids(cfg.lookback_days, max_results=max(cfg.max_per_run * 3, 50))
+        # Listing ids is cheap (500 per page); list generously so a backfill keeps
+        # making progress past the newest few hundred already-known messages.
+        ids = self.mail.list_inbox_ids(cfg.lookback_days, max_results=min(max(cfg.max_per_run * 20, 500), 5000))
         known = self.store.known_ids(ids)
         todo = [i for i in ids if i not in known][: cfg.max_per_run]
-        ours = set(self.config.all_labels)
+        ours = {label.lower() for label in self.config.all_labels}
+        brief_label = self.config.brief_label.lower()
         emails: list[Email] = []
         for mid in todo:
             try:
@@ -134,15 +145,21 @@ class Pipeline:
                 stats.errors += 1
                 log.warning("could not fetch a message: %s", type(ex).__name__)
                 continue
-            if self.config.brief_label in e.labels:
+            lowered = [label.lower() for label in e.labels]
+            if brief_label in lowered:
                 stats.skipped += 1  # our own brief / digest
                 continue
-            existing = [self.config.category_for_label(label) for label in e.labels if label in ours]
+            existing = [self.config.category_for_label(label) for label in e.labels if label.lower() in ours]
             existing = [c for c in existing if c is not None]
             if existing:
                 # Labeled in an earlier life (e.g. state was reset). Remember, don't redo.
-                self.store.save_decision(e, Classification(existing[0], 1.0, "existing-label", reason="already labeled"))
                 stats.skipped += 1
+                if not self.dry_run:
+                    try:
+                        self.store.save_decision(e, Classification(existing[0], 1.0, "existing-label", reason="already labeled"))
+                    except Exception as ex:
+                        stats.errors += 1
+                        log.warning("could not record an already-labeled message: %s", type(ex).__name__)
                 continue
             emails.append(e)
         return emails
@@ -183,6 +200,13 @@ class Pipeline:
         for e in emails:
             r = rule_results[e.id]
             c = llm_results.get(e.id)
+            if c is not None and not r.source.startswith(AUTHORITATIVE_SOURCES) and c.category != r.category:
+                # Claude overruled the free heuristics. Accept the label, but an opinion that
+                # could have been steered by text inside an email must not, on its own,
+                # archive mail or spend money drafting a reply to bulk mail.
+                self._no_archive.add(e.id)
+                if c.category == Category.NEEDS_ME and r.category in BULK:
+                    self._no_draft.add(e.id)
             if c is None:
                 final[e.id] = r
             elif r.source.startswith(AUTHORITATIVE_SOURCES):
@@ -205,6 +229,7 @@ class Pipeline:
             and cls.confidence >= cfg.triage.min_confidence_to_archive
             and cls.source not in ("fallback",)
             and not cls.needs_reply
+            and email.id not in self._no_archive
         )
         remove: list[str] = []
         if archive:
@@ -213,7 +238,8 @@ class Pipeline:
                 remove.append("UNREAD")
         if not self.dry_run:
             self.mail.modify(email.id, add=[label], remove=remove)
-        self.store.save_decision(email, cls, archived=archive and not self.dry_run)
+        if not self.dry_run:
+            self.store.save_decision(email, cls, archived=archive)
         self.decisions.append(Decision(email, cls, labels_added=[label], archived=archive))
         stats.processed += 1
         stats.count(cls.category)
@@ -236,7 +262,11 @@ class Pipeline:
         if self._llm_budget_left() - (self.llm.usage.cost_usd if self.llm else 0) <= 0:
             return
         candidates = [
-            d for d in self.decisions if d.classification.category == Category.NEEDS_ME and d.classification.needs_reply
+            d
+            for d in self.decisions
+            if d.classification.category == Category.NEEDS_ME
+            and d.classification.needs_reply
+            and d.email.id not in self._no_draft
         ]
         candidates.sort(key=lambda d: d.email.date, reverse=True)
         for d in candidates[: dcfg.max_per_run]:
@@ -244,7 +274,7 @@ class Pipeline:
                 if self.mail.thread_has_reply_from_me(d.email.thread_id, d.email.date):
                     continue
                 thread = self.mail.get_thread(d.email.thread_id)
-                body = self.llm.draft_reply(d.email, thread)
+                body = self.llm.draft_reply(d.email, thread, user_address=self.mail.my_address())
                 if not body:
                     continue
                 draft_id = self.mail.create_draft(d.email, body)

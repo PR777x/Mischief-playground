@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import email
 import email.policy
+import email.utils
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -54,7 +55,7 @@ def test_plain_message_headers_and_display_names() -> None:
         "threadId": "t1",
         "labelIds": ["INBOX", "UNREAD", lid],
         "snippet": "Hi &amp; hello &#39;there&#39;",
-        "internalDate": "0",
+        "internalDate": ms(datetime(2026, 12, 14, 14, 30, tzinfo=UTC)),
         "payload": {
             "mimeType": "text/plain",
             "headers": hdrs(
@@ -329,6 +330,7 @@ def test_get_thread_oldest_first() -> None:
             "id": mid,
             "threadId": "t",
             "labelIds": ["INBOX"],
+            "internalDate": ms(email.utils.parsedate_to_datetime(date)),
             "payload": {"mimeType": "text/plain", "headers": hdrs(From="a@b.c", Date=date), "body": {"data": b64(mid)}},
         }
 
@@ -452,3 +454,15 @@ def test_no_retry_on_client_error() -> None:
     with pytest.raises(HttpError):
         p.get_message("x")
     assert sleeps == []
+
+
+def test_date_prefers_gmail_receive_time_over_forged_header() -> None:
+    from inboxish.providers.gmail import parse_date
+
+    received = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+    assert parse_date("Fri, 31 Dec 9999 23:00:00 -1200", received) == received
+    # Without internalDate, absurd header dates are rejected instead of crashing
+    for bad in ("Fri, 31 Dec 9999 23:00:00 -1200", "Mon, 01 Jan 1900 00:00:00 +0000", "garbage"):
+        d = parse_date(bad, None)
+        assert d.tzinfo is not None and d.year >= 2025
+    assert parse_date("Mon, 14 Dec 2026 10:00:00 +0100", None) == datetime(2026, 12, 14, 9, 0, tzinfo=UTC)

@@ -252,3 +252,71 @@ def test_classification_json_roundtrip(store):
     m = store.get_message(e.id)
     assert m.deadlines[0].due_date().isoformat() == "2026-12-20"
     assert m.package.carrier == "UPS" and not m.package.is_delivered()
+
+
+# ---- review fixes ---------------------------------------------------------------------------
+
+class _SaysNeedsMe(FakeLLM):
+    """An LLM that was talked into calling everything urgent (prompt injection)."""
+
+    def classify(self, emails, hints, today):
+        return {e.id: Classification(Category.NEEDS_ME, 0.99, "llm", needs_reply=True, summary="urgent") for e in emails}
+
+
+class _SaysJunk(FakeLLM):
+    def classify(self, emails, hints, today):
+        return {e.id: Classification(Category.JUNK, 0.99, "llm", summary="junk") for e in emails}
+
+
+def test_dry_run_does_not_mark_messages_done(config, store, mail):
+    seed(mail)
+    Pipeline(config, store, mail, FakeLLM(config), dry_run=True, now=NOW).run_triage()
+    assert not store.known_ids(list(mail.messages))
+    stats = Pipeline(config, store, mail, FakeLLM(config), now=NOW).run_triage()
+    assert stats.processed == 4  # the real run still does the work
+
+
+def test_dry_run_does_not_learn(config, store, mail):
+    a, *_ = seed(mail)
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    mail.modify(a.id, add=[config.label_for(Category.FYI)], remove=[config.label_for(Category.NEEDS_ME)])
+    Pipeline(config, store, mail, None, dry_run=True, now=NOW).run_triage()
+    assert store.corrections() == [] and store.learned_rules() == {}
+
+
+def test_llm_overrule_cannot_archive_or_draft_bulk_mail(store, mail):
+    cfg = Config.model_validate({"triage": {"archive": {"junk": True, "newsletter": True}}})
+    n = mail.add(make_email(sender="news@weekly.example", subject="This week", headers=NEWSLETTER_HEADERS))
+    p = mail.add(make_email(sender="pal@friend.example", subject="lunch?", body="Are you free Thursday?", to=[ME]))
+    Pipeline(cfg, store, mail, _SaysNeedsMe(cfg), now=NOW).run_triage()
+    assert cfg.label_for(Category.NEEDS_ME) in labels(mail, n.id)  # label follows Claude...
+    assert "INBOX" in labels(mail, n.id)  # ...but it cannot archive on its own say-so
+    assert not any(d.thread_id == n.thread_id for d in mail.drafts)  # ...nor buy a draft for bulk mail
+    assert "INBOX" in labels(mail, p.id)
+
+
+def test_llm_overrule_to_junk_does_not_archive(store, mail):
+    cfg = Config.model_validate({"triage": {"archive": {"junk": True}}})
+    p = mail.add(make_email(sender="pal@friend.example", subject="lunch?", body="Are you free Thursday?", to=[ME]))
+    Pipeline(cfg, store, mail, _SaysJunk(cfg), now=NOW).run_triage()
+    assert cfg.label_for(Category.JUNK) in labels(mail, p.id)
+    assert "INBOX" in labels(mail, p.id)
+
+
+def test_existing_label_case_insensitive(config, store, mail):
+    m = mail.add(make_email(labels=["INBOX", "UNREAD", config.label_for(Category.RECEIPT).upper()]))
+    mail.user_labels.add(config.label_for(Category.RECEIPT).upper())
+    llm = FakeLLM(config)
+    Pipeline(config, store, mail, llm, now=NOW).run_triage()
+    assert store.get_message(m.id).category == Category.RECEIPT
+    assert all(m.id not in call for call in llm.classify_calls)
+
+
+def test_backfill_reaches_past_the_first_few_hundred(store, mail):
+    cfg = Config.model_validate({"triage": {"max_per_run": 20, "lookback_days": 30}})
+    for i in range(450):
+        mail.add(make_email(sender=f"n{i}@news.example", headers=NEWSLETTER_HEADERS, hours_ago=1 + i))
+    done = 0
+    for _ in range(25):
+        done += Pipeline(cfg, store, mail, None, now=NOW).run_triage().processed
+    assert done == 450

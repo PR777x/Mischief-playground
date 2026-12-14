@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from .models import Category
 
@@ -123,6 +124,36 @@ class LLMConfig(BaseModel):
         return (input_tokens * pin + output_tokens * pout) / 1_000_000
 
 
+_TIME = re.compile(r"^\s*(\d{1,2})(?:[:.h](\d{2}))?(?::\d{2})?\s*([ap]\.?m\.?)?\s*$", re.I)
+
+
+def normalize_time(v) -> str:
+    """Accept 7, "7", "7:30", "07:00:00", "7am", "7:30 pm", "19h30" and
+    PyYAML's surprise for unquoted 07:00 (sexagesimal int 420). Returns HH:MM."""
+    if isinstance(v, bool):
+        raise ValueError("expected a time like 07:00")
+    if isinstance(v, int):
+        if 0 <= v < 24:
+            return f"{v:02d}:00"
+        if 60 <= v < 24 * 60:  # YAML 1.1 read `07:00` as 7*60
+            return f"{v // 60:02d}:{v % 60:02d}"
+        raise ValueError("expected a time like 07:00")
+    m = _TIME.match(str(v))
+    if not m:
+        raise ValueError("expected a time like 07:00")
+    hh, mm, ampm = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if ampm:
+        if not 1 <= hh <= 12:
+            raise ValueError("expected a time like 7am")
+        hh = hh % 12 + (12 if ampm.startswith("p") else 0)
+    if hh > 23 or mm > 59:
+        raise ValueError("expected a time like 07:00")
+    return f"{hh:02d}:{mm:02d}"
+
+
+_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
 class BriefConfig(BaseModel):
     enabled: bool = True
     time: str = "07:00"  # local time (see `timezone`)
@@ -130,6 +161,8 @@ class BriefConfig(BaseModel):
     include_calendar: bool = True
     lookback_hours: int = 24
     max_fyi: int = 8
+
+    _time = field_validator("time", mode="before")(lambda cls, v: normalize_time(v))
 
 
 class DraftsConfig(BaseModel):
@@ -145,6 +178,17 @@ class DigestConfig(BaseModel):
     day: Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] = "sunday"
     time: str = "09:00"
     to: str = ""
+
+    _time = field_validator("time", mode="before")(lambda cls, v: normalize_time(v))
+
+    @field_validator("day", mode="before")
+    @classmethod
+    def _day(cls, v):
+        s = str(v).strip().lower()
+        for d in _DAYS:
+            if s == d or (len(s) >= 3 and d.startswith(s)):
+                return d
+        return s  # let Literal produce the error
 
 
 class UnsubscribeConfig(BaseModel):
@@ -196,8 +240,9 @@ class Config(BaseModel):
 
         try:
             ZoneInfo(v)
-        except (ZoneInfoNotFoundError, ValueError) as e:
-            raise ValueError(f"unknown timezone {v!r} (use an IANA name like 'America/New_York')") from e
+        except (ZoneInfoNotFoundError, ValueError, TypeError, OSError):
+            # The value itself is not echoed: config errors can end up in public logs.
+            raise ValueError("unknown timezone (use an IANA name like 'America/New_York')") from None
         return v
 
     # ---- label helpers -------------------------------------------------
@@ -205,8 +250,9 @@ class Config(BaseModel):
         return f"{self.labels.prefix}/{category.title}"
 
     def category_for_label(self, label: str) -> Category | None:
+        want = label.strip().lower()
         for cat in Category:
-            if self.label_for(cat) == label:
+            if self.label_for(cat).lower() == want:
                 return cat
         return None
 
@@ -231,19 +277,58 @@ class Config(BaseModel):
         return any(fnmatch.fnmatch(s, p.lower()) for p in self.vip_senders)
 
 
+class ConfigError(Exception):
+    """A config problem, described without echoing any of its values: the
+    workflow log of a public repo must never show the user's config."""
+
+
+def _describe(e: ValidationError) -> str:
+    lines = []
+    for err in e.errors(include_input=False, include_url=False):
+        where = ".".join(str(p) for p in err.get("loc", ())) or "(top level)"
+        lines.append(f"  - {where}: {err.get('msg', 'invalid value')}")
+    return "\n".join(lines)
+
+
+def _read_yaml(text: str, source: str) -> dict:
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+        raise ConfigError(f"{source} is not valid YAML{where}") from None
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{source} must be a YAML mapping (key: value lines)")
+    return data
+
+
 def load_config(path: str | Path | None = None) -> Config:
     """Load config from (in order): explicit path, $INBOXISH_CONFIG (YAML text),
-    $INBOXISH_CONFIG_FILE, then the default locations. Missing = defaults."""
+    $INBOXISH_CONFIG_FILE, then the default locations. Missing = defaults.
+    Raises ConfigError (never showing config values) when it is invalid."""
     data: dict | None = None
-    if path:
-        data = yaml.safe_load(Path(path).read_text()) or {}
-    elif os.environ.get("INBOXISH_CONFIG", "").strip():
-        data = yaml.safe_load(os.environ["INBOXISH_CONFIG"]) or {}
-    elif os.environ.get("INBOXISH_CONFIG_FILE"):
-        data = yaml.safe_load(Path(os.environ["INBOXISH_CONFIG_FILE"]).read_text()) or {}
-    else:
-        for p in DEFAULT_CONFIG_PATHS:
-            if p.exists():
-                data = yaml.safe_load(p.read_text()) or {}
-                break
-    return Config.model_validate(data or {})
+    source = "built-in defaults"
+    try:
+        if path:
+            source = str(path)
+            data = _read_yaml(Path(path).read_text(), source)
+        elif os.environ.get("INBOXISH_CONFIG", "").strip():
+            source = "the INBOXISH_CONFIG secret"
+            data = _read_yaml(os.environ["INBOXISH_CONFIG"], source)
+        elif os.environ.get("INBOXISH_CONFIG_FILE"):
+            source = os.environ["INBOXISH_CONFIG_FILE"]
+            data = _read_yaml(Path(source).read_text(), source)
+        else:
+            for p in DEFAULT_CONFIG_PATHS:
+                if p.exists():
+                    source = str(p)
+                    data = _read_yaml(p.read_text(), source)
+                    break
+    except OSError as e:
+        raise ConfigError(f"cannot read {source}: {e.strerror or type(e).__name__}") from None
+    try:
+        return Config.model_validate(data or {})
+    except ValidationError as e:
+        raise ConfigError(f"{source} has invalid settings:\n{_describe(e)}") from None

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
-from .config import Config, load_config
+from .config import Config, ConfigError, load_config
 
 log = logging.getLogger("inboxish")
 
@@ -97,8 +97,14 @@ def cmd_run(args) -> int:
     llm = _llm(config, args.no_llm)
     now = datetime.now(timezone.utc)
 
-    stats = Pipeline(config, store, mail, llm, dry_run=args.dry_run).run_triage()
-    rc = 0 if stats.errors == 0 or stats.processed > 0 else 1
+    try:
+        stats = Pipeline(config, store, mail, llm, dry_run=args.dry_run).run_triage()
+        rc = 0 if stats.errors == 0 or stats.processed > 0 else 1
+    except Exception as e:
+        # A broken triage must not also cost the user their morning brief.
+        # Only the exception type is logged: messages can quote email content.
+        log.error("triage failed: %s", type(e).__name__)
+        rc = 1
 
     if not args.skip_reports:
         try:
@@ -110,15 +116,20 @@ def cmd_run(args) -> int:
         try:
             if args.force_digest or digest_due(config, store, mail, now):
                 # A fresh LLM wrapper so the digest's spend is tracked as its own run.
-                dllm = _llm(config, args.no_llm)
-                run_id = store.start_run("digest", args.dry_run)
-                send_digest(config, store, mail, dllm, now, dry_run=args.dry_run)
                 from .models import RunStats
 
+                dllm = _llm(config, args.no_llm)
+                run_id = store.start_run("digest", args.dry_run)
                 rs = RunStats(kind="digest", dry_run=args.dry_run)
-                if dllm is not None:
-                    rs.add_usage(dllm.usage.calls, dllm.usage.input_tokens, dllm.usage.output_tokens, dllm.usage.cost_usd)
-                store.finish_run(run_id, rs)
+                try:
+                    send_digest(config, store, mail, dllm, now, dry_run=args.dry_run)
+                except Exception:
+                    rs.errors += 1
+                    raise
+                finally:  # record spend even when sending failed
+                    if dllm is not None:
+                        rs.add_usage(dllm.usage.calls, dllm.usage.input_tokens, dllm.usage.output_tokens, dllm.usage.cost_usd)
+                    store.finish_run(run_id, rs)
         except Exception as e:
             log.error("digest failed: %s", type(e).__name__)
             rc = 1
@@ -466,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
         from .auth import AuthError
         from .state import StateError
 
-        if isinstance(e, (AuthError, StateError)):
+        if isinstance(e, (AuthError, StateError, ConfigError)):
             print(f"error: {e}", file=sys.stderr)
             return 2
         raise

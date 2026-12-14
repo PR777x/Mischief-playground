@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .config import Config
 from .models import Category, Classification, Deadline, Email, PackageInfo
@@ -115,27 +116,41 @@ class LLM(Protocol):
     def classify(self, emails: list[Email], hints: dict[str, Classification], today: datetime) -> dict[str, Classification]:
         """Classify a batch. Returns {email_id: Classification}; may omit ids it couldn't handle."""
 
-    def draft_reply(self, email: Email, thread: list[Email]) -> str | None:
+    def draft_reply(self, email: Email, thread: list[Email], user_address: str = "") -> str | None:
         """Return a plain-text reply body, or None if no draft should be made."""
 
     def digest(self, items: list[dict]) -> dict | None:
         """Summarize a week of newsletters: {"overview": str, "highlights": [{source, headline, why_it_matters}]}."""
 
 
+_TAG = re.compile(r"<(/?)\s*email\b", re.I)
+_URL = re.compile(r"(?:https?://|www\.)\S+", re.I)
+
+
+def _neutralize(text: str) -> str:
+    """Stop an email from closing its own <email> block and posing as another one."""
+    return _TAG.sub(lambda m: "\u2039" + m.group(1) + "email", text)
+
+
+def _no_links(text: str) -> str:
+    """Summaries land in a brief sent from your own address: never let an email put links there."""
+    return _URL.sub("[link]", text)
+
+
 def _format_email(e: Email, max_chars: int, hint: Classification | None = None) -> str:
-    body = (e.body_text or e.snippet or "").strip()
+    body = _neutralize((e.body_text or e.snippet or "").strip())
     truncated = len(body) > max_chars
     body = body[:max_chars] + ("\n[... truncated]" if truncated else "")
     parts = [
         f'<email id="{e.id}">',
-        f"From: {e.sender_name} <{e.sender}>" if e.sender_name else f"From: {e.sender}",
+        f"From: {_neutralize(e.sender_name)} <{e.sender}>" if e.sender_name else f"From: {e.sender}",
         f"To: {', '.join(e.to[:5])}" + (f" (+{len(e.to) - 5} more)" if len(e.to) > 5 else ""),
     ]
     if e.cc:
         parts.append(f"Cc: {', '.join(e.cc[:5])}")
     parts += [
         f"Date: {e.date.isoformat()}",
-        f"Subject: {e.subject}",
+        f"Subject: {_neutralize(e.subject)}",
         f"List-Unsubscribe header present: {'yes' if e.list_unsubscribe else 'no'}",
     ]
     if hint is not None:
@@ -177,6 +192,39 @@ class ClaudeLLM:
         tout = getattr(u, "output_tokens", 0) or 0
         self.usage.add(Usage(1, tin, tout, self.config.llm.cost(model, tin, tout)))
 
+    def _structured(self, model: str, system: str, user_text: str, schema: type[BaseModel], max_tokens: int, effort: str = "low"):
+        """One structured-output request. Usage is recorded even when the reply
+        is unusable (truncated, refused, invalid), so the budget stays honest.
+        Returns a validated `schema` instance or None. Never raises API errors."""
+        a = self.anthropic
+        try:
+            resp = self.client.messages.create(
+                model=model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": user_text}],
+                output_config={
+                    "effort": effort,
+                    "format": {"type": "json_schema", "schema": a.transform_schema(schema)},
+                },
+            )
+        except (a.AuthenticationError, a.PermissionDeniedError, a.NotFoundError, a.BadRequestError) as e:
+            log.error("Claude rejected the request (%s); falling back to rules", type(e).__name__)
+            return None
+        except (a.RateLimitError, a.APIStatusError, a.APIConnectionError) as e:
+            log.warning("Claude unavailable (%s); falling back to rules for this batch", type(e).__name__)
+            return None
+        self._track(model, resp)
+        if resp.stop_reason in ("refusal", "max_tokens"):
+            log.warning("Claude returned no usable output (stop_reason=%s)", resp.stop_reason)
+            return None
+        text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
+        try:
+            return schema.model_validate_json(text)
+        except ValidationError:
+            log.warning("Claude's structured output failed validation; skipping this batch")
+            return None
+
     # ---- classification ------------------------------------------------------
     def classify(self, emails: list[Email], hints: dict[str, Classification], today: datetime) -> dict[str, Classification]:
         out: dict[str, Classification] = {}
@@ -185,7 +233,10 @@ class ClaudeLLM:
             if self._over_budget():
                 log.warning("LLM monthly budget reached; remaining messages use rules only")
                 break
-            out.update(self._classify_batch(emails[i : i + size], hints, today))
+            try:
+                out.update(self._classify_batch(emails[i : i + size], hints, today))
+            except Exception as e:  # keep earlier batches' results no matter what
+                log.warning("classification batch failed (%s); continuing", type(e).__name__)
         return out
 
     def _classify_batch(self, batch: list[Email], hints: dict[str, Classification], today: datetime) -> dict[str, Classification]:
@@ -197,31 +248,14 @@ class ClaudeLLM:
             + f"Classify these {len(batch)} emails:\n\n"
             + "\n\n".join(_format_email(e, self.config.llm.max_body_chars, hints.get(e.id)) for e in batch)
         )
-        a = self.anthropic
-        try:
-            resp = self.client.messages.parse(
-                model=model,
-                max_tokens=min(16000, 600 + 400 * len(batch)),
-                system=CLASSIFY_SYSTEM,
-                messages=[{"role": "user", "content": user_text}],
-                output_config={"effort": "low"},
-                output_format=_Batch,
-            )
-        except (a.AuthenticationError, a.PermissionDeniedError, a.NotFoundError, a.BadRequestError) as e:
-            log.error("Claude rejected the classification request (%s); falling back to rules", type(e).__name__)
+        parsed = self._structured(
+            model, CLASSIFY_SYSTEM, user_text, _Batch, max_tokens=min(32000, 2000 + 700 * len(batch))
+        )
+        if parsed is None:
             return {}
-        except (a.RateLimitError, a.APIStatusError, a.APIConnectionError) as e:
-            log.warning("Claude unavailable (%s); falling back to rules for this batch", type(e).__name__)
-            return {}
-
-        self._track(model, resp)
-        if resp.stop_reason == "refusal" or resp.parsed_output is None:
-            log.warning("Classification batch returned no usable output (stop_reason=%s)", resp.stop_reason)
-            return {}
-
         ids = {e.id for e in batch}
         out: dict[str, Classification] = {}
-        for item in resp.parsed_output.results:
+        for item in parsed.results:
             if item.id not in ids:
                 continue
             pkg = None
@@ -236,16 +270,16 @@ class ClaudeLLM:
                 category=Category.parse(item.category),
                 confidence=_clamp(item.confidence),
                 source="llm",
-                reason=item.reason[:200],
+                reason=_no_links(item.reason)[:200],
                 needs_reply=bool(item.needs_reply),
-                summary=item.summary[:300],
-                deadlines=[Deadline(d.description[:200], d.due[:10]) for d in item.deadlines[:5]],
+                summary=_no_links(item.summary)[:300],
+                deadlines=[Deadline(_no_links(d.description)[:200], d.due[:10]) for d in item.deadlines[:5]],
                 package=pkg,
             )
         return out
 
     # ---- drafts --------------------------------------------------------------
-    def draft_reply(self, email: Email, thread: list[Email]) -> str | None:
+    def draft_reply(self, email: Email, thread: list[Email], user_address: str = "") -> str | None:
         if self._over_budget():
             return None
         cfg = self.config.drafts
@@ -258,7 +292,7 @@ class ClaudeLLM:
             style.append(f"End with this signature exactly:\n{cfg.signature}")
         prompt = (
             "\n".join(style)
-            + f"\n\nThe user's address is {email.to[0] if email.to else 'unknown'}.\n"
+            + (f"\n\nThe user's address is {user_address}.\n" if user_address else "\n\n")
             + f"Here is the thread (oldest first). Draft the user's reply to the last message from {email.sender}.\n\n"
             + convo
         )
@@ -282,8 +316,8 @@ class ClaudeLLM:
             log.warning("Draft request failed (%s); skipping draft", type(e).__name__)
             return None
         self._track(model, resp)
-        if resp.stop_reason == "refusal":
-            return None
+        if resp.stop_reason in ("refusal", "max_tokens"):
+            return None  # never save a half-written draft
         text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
         return text or None
 
@@ -296,23 +330,16 @@ class ClaudeLLM:
             f"- [{i['sender_name'] or i['sender']}] {i['subject']} :: {i.get('summary') or i.get('snippet', '')}"[:600]
             for i in items[:120]
         )
-        a = self.anthropic
-        try:
-            resp = self.client.messages.parse(
-                model=model,
-                max_tokens=4000,
-                system=DIGEST_SYSTEM,
-                messages=[{"role": "user", "content": f"This week's newsletters:\n{listing}"}],
-                output_config={"effort": "low"},
-                output_format=_Digest,
-            )
-        except (a.RateLimitError, a.APIStatusError, a.APIConnectionError) as e:
-            log.warning("Digest summary failed (%s); sending digest without AI highlights", type(e).__name__)
+        parsed = self._structured(model, DIGEST_SYSTEM, f"This week's newsletters:\n{listing}", _Digest, max_tokens=8000)
+        if parsed is None:
             return None
-        self._track(model, resp)
-        if resp.stop_reason == "refusal" or resp.parsed_output is None:
-            return None
-        return json.loads(resp.parsed_output.model_dump_json())
+        out = json.loads(parsed.model_dump_json())
+        out["overview"] = _no_links(out.get("overview", ""))
+        for h in out.get("highlights", []):
+            for k in ("source", "headline", "why_it_matters"):
+                h[k] = _no_links(h.get(k, ""))
+        return out
+
 
 
 class FakeLLM:
@@ -363,7 +390,7 @@ class FakeLLM:
             )
         return out
 
-    def draft_reply(self, email: Email, thread: list[Email]) -> str | None:
+    def draft_reply(self, email: Email, thread: list[Email], user_address: str = "") -> str | None:
         self.draft_calls.append(email.id)
         self.usage.add(Usage(1, 2000, 200, self.cost_per_call * 10))
         name = (email.sender_name or email.sender).split()[0]

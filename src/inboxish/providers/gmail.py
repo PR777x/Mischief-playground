@@ -16,7 +16,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from html.parser import HTMLParser
 from typing import Any
@@ -198,16 +198,31 @@ def _internal_date(msg: dict[str, Any]) -> datetime | None:
         return None
 
 
+_MIN_DATE = datetime(1990, 1, 1, tzinfo=UTC)
+_MAX_DATE = datetime(2200, 1, 1, tzinfo=UTC)
+
+
 def parse_date(value: str, fallback: datetime | None) -> datetime:
-    """Parse an RFC 2822 Date header into an aware datetime."""
+    """Parse an RFC 2822 Date header into an aware datetime (UTC).
+
+    Senders control the Date header, so it is only used when Gmail's own
+    receive time (``fallback`` = internalDate) is unavailable, and it is
+    clamped to a sane range so it can't break storage or sorting."""
+    if fallback is not None:
+        return fallback
     if value:
         try:
             dt = email.utils.parsedate_to_datetime(value)
-        except (TypeError, ValueError, IndexError):
+        except (TypeError, ValueError, IndexError, OverflowError):
             dt = None
         if dt is not None:
-            return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
-    return fallback or datetime.now(UTC)
+            try:
+                dt = (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).astimezone(UTC)
+            except (OverflowError, ValueError):
+                dt = None
+        if dt is not None and _MIN_DATE <= dt <= min(_MAX_DATE, datetime.now(UTC) + timedelta(days=1)):
+            return dt
+    return datetime.now(UTC)
 
 
 def _addresses(value: str) -> list[str]:
@@ -496,6 +511,11 @@ class GmailProvider:
         mid = str(sent["id"])
         log.debug("sent message %s", mid)
         if labels:
-            self.ensure_labels(list(labels))
-            self.modify(mid, add=list(labels))
+            # Best effort: the mail is already sent, so a labeling hiccup must not
+            # make the caller think it failed (that would re-send it next run).
+            try:
+                self.ensure_labels(list(labels))
+                self.modify(mid, add=list(labels))
+            except Exception as e:  # noqa: BLE001
+                log.warning("sent, but could not label the message: %s", type(e).__name__)
         return mid

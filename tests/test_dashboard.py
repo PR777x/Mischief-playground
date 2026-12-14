@@ -12,7 +12,10 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from inboxish.config import Config  # noqa: E402
-from inboxish.insights import parse_list_unsubscribe, unsubscribe_candidates  # noqa: E402
+from inboxish.insights import (  # noqa: E402
+    parse_list_unsubscribe,
+    unsubscribe_candidates,
+)
 from inboxish.models import Category, Classification, Email, RunStats  # noqa: E402
 from inboxish.providers.fake import FakeMailProvider  # noqa: E402
 from inboxish.store import Store  # noqa: E402

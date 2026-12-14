@@ -6,7 +6,13 @@ from inboxish.brief import build_brief, render_brief, send_brief
 from inboxish.config import Config
 from inboxish.digest import build_digest, render_digest, send_digest
 from inboxish.llm import FakeLLM
-from inboxish.models import CalendarEvent, Category, Classification, Deadline, PackageInfo
+from inboxish.models import (
+    CalendarEvent,
+    Category,
+    Classification,
+    Deadline,
+    PackageInfo,
+)
 from inboxish.providers.fake import FakeCalendarProvider
 from inboxish.schedule import brief_due, digest_due, mark_brief_sent
 

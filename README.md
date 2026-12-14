@@ -124,10 +124,17 @@ rules stay private even though the repo is public.
   bodies. State (senders, subjects, one-line summaries) is encrypted with a key that
   lives only in your secrets and on your machine before it is cached or uploaded. The
   workflow never runs for pull requests.
-- **Email is untrusted input.** Claude is told to treat email content as data. The
-  worst a malicious email can do is mislabel itself or shape a draft that you review
-  before sending. Every value in the brief, digest and dashboard is HTML-escaped, and
-  unsubscribe links are limited to `https:` and `mailto:`.
+- **Email is untrusted input.** Claude is told to treat email content as data, and an
+  email can't fake the boundaries between emails in a batch. The worst a malicious
+  email can do is mislabel itself or shape a draft that you review before sending:
+  when Claude's label disagrees with the free rule-based guess, that message is never
+  archived, and bulk mail that Claude calls "needs me" gets no paid draft. Links are
+  stripped from Claude's summaries, every value in the brief, digest and dashboard is
+  HTML-escaped, and unsubscribe links are limited to `https:` and `mailto:`.
+- **Check who a draft is addressed to.** Drafts reply to the sender, or to the
+  address in the email's `Reply-To` header if it has one, just as Gmail's own Reply
+  button does. A spoofed `Reply-To` would show up in the draft's *To* line, so glance
+  at it before you press Send.
 - **What goes to Anthropic:** for mail the rules are unsure about, the sender, subject
   and first ~4,000 characters of the body. For drafts, the recent thread. Nothing else
   leaves GitHub or Google. Set `llm.enabled: false` for zero AI.
@@ -155,7 +162,7 @@ half the cost), or `llm.enabled: false` (free). Prices are in
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q          # 170+ tests, no network
+python -m pytest -q          # 200+ tests, no network
 ```
 
 Layout: `src/inboxish/` holds `pipeline.py` (a triage run), `classify/rules.py`
