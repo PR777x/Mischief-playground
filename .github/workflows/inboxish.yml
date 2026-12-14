@@ -1,4 +1,4 @@
-# Runs inboxish every 15 minutes on GitHub's free runners (free for public repos).
+# Runs inboxish hourly on GitHub's free runners (free for public repos).
 # Runs with no new mail don't call Claude, so running often costs nothing extra.
 #
 # Nothing happens until you:
@@ -14,8 +14,10 @@ name: inboxish
 
 on:
   schedule:
-    # Every 15 minutes: :00, :15, :30 and :45 (GitHub often starts scheduled runs a few minutes late)
-    - cron: "0,15,30,45 * * * *"
+    # Hourly at :47 (an odd minute, so GitHub's busy top of the hour doesn't
+    # delay or drop it). Runs can also be started every 15 minutes by an outside
+    # timer through workflow_dispatch; see docs/SETUP.md.
+    - cron: "47 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:

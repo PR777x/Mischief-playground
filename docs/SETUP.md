@@ -141,13 +141,26 @@ or has a mistake, the log says why (never showing your settings) and that run us
 3. **Actions > inboxish > Run workflow**: tick **Dry run** for the first run and check the log.
    Then run it again without dry run, with `lookback_days` = `3` to label the last few days.
 
-From then on it runs every 15 minutes (at :00, :15, :30 and :45; GitHub often starts
-scheduled runs a few minutes late). Runs with no new mail don't call Claude, so running
-often costs no more than running rarely. To change it, edit the `cron:` line in
-`.github/workflows/inboxish.yml` (times are UTC). On a private repo, keep it to every
-hour or so: GitHub's free plan for private repos includes 2,000 minutes a month.
+From then on GitHub runs it hourly at :47 (an odd minute, since GitHub's busy top of
+the hour can delay or drop runs; it still sometimes starts them late). For runs every
+15 minutes, add an outside timer (below). Runs with no new mail don't call Claude, so
+running often costs no more than running rarely. To change GitHub's schedule, edit the
+`cron:` line in `.github/workflows/inboxish.yml` (times are UTC). On a private repo, keep
+it to every hour or so: GitHub's free plan for private repos includes 2,000 minutes a month.
 Your first brief arrives after `brief.time` the next morning, or tick **Send the morning
 brief now** to get one immediately.
+
+### Optional: an outside timer for steadier runs
+
+GitHub's scheduler can start runs late or skip them. A free timer service such as
+cron-job.org can start the workflow instead, every 15 minutes or hourly:
+
+- Create a fine-grained GitHub token for this repo only, with **Actions: read and write**.
+- Add a job that sends `POST https://api.github.com/repos/<you>/<repo>/actions/workflows/inboxish.yml/dispatches`
+  with headers `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`,
+  and body `{"ref":"<default branch>"}`.
+
+Only one run happens at a time; extra starts wait or are dropped, so overlap is harmless.
 
 ### Sorting older mail (one-time backfill)
 
@@ -222,7 +235,7 @@ palette, for example `Pets: "#ffad47"`. `labels.colors: false` turns coloring of
 | Workflow shows "skipped" | Set the variable `INBOXISH_ENABLED=true`. |
 | "Missing secret INBOXISH_STATE_KEY" | Step 2: `inboxish state keygen`, then add the secret. |
 | "Could not decrypt state" | The key changed. The next run starts fresh automatically (learned rules and history restart; Gmail labels stay). |
-| No brief | It's sent on the first run after `brief.time` in your `timezone`; runs are 15 minutes apart and GitHub's cron can lag 5-30 minutes. Use **Run workflow > Send the morning brief now** to test. |
+| No brief | It's sent on the first run after `brief.time` in your `timezone`; GitHub runs it hourly at :47 (so up to an hour after `brief.time`) and its cron can lag or skip runs; an outside timer every 15 minutes makes it prompter. Use **Run workflow > Send the morning brief now** to test. |
 | Too many Claude calls | Lower `llm.batch_size`, raise `llm.skip_llm_above_confidence` down to 0.8, add rules, or set `llm.enabled: false`. |
 | Schedule stopped after ~60 days | The workflow re-enables itself daily; if it still stopped, re-enable it under **Actions**. |
 | `inboxish doctor` | Checks config, Google sign-in, Gmail access, Claude access and state in one go. |
