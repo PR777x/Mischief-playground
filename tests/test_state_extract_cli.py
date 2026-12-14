@@ -141,3 +141,37 @@ def test_config_from_env(monkeypatch):
     monkeypatch.setenv("INBOXISH_CONFIG", json.dumps({"timezone": "Europe/Paris", "vip_senders": ["*@x.example"]}))
     c = load_config()
     assert c.timezone == "Europe/Paris" and c.is_vip("a@x.example")
+
+
+def test_cli_run_end_to_end_like_the_workflow(tmp_path, monkeypatch):
+    """decrypt -> run -> encrypt, exactly like .github/workflows/inboxish.yml, with fake Gmail."""
+    from datetime import datetime, timezone
+
+    from inboxish import cli
+    from inboxish.demo import build_demo_mailbox, demo_calendar
+    from inboxish.llm import FakeLLM
+
+    now = datetime.now(timezone.utc)
+    mail = build_demo_mailbox(now)
+    cal = demo_calendar(now)
+    monkeypatch.setattr(cli, "_providers", lambda args, config: (mail, cal))
+    monkeypatch.setattr(cli, "_llm", lambda config, disabled: None if disabled else FakeLLM(config))
+    monkeypatch.setenv("INBOXISH_CONFIG", "timezone: UTC\nbrief: {time: '00:00'}\ntriage: {lookback_days: 15, max_per_run: 500}\n")
+    monkeypatch.setenv(st.KEY_ENV, st.generate_key())
+    db, enc = tmp_path / "inboxish.db", tmp_path / "inboxish.db.enc"
+
+    assert main(["run", "--state", str(db)]) == 0
+    assert len(mail.sent) == 1 and mail.sent[0].subject.startswith("Your inbox brief")  # brief due (time 00:00)
+    st.encrypt_file(db, enc)
+    db.unlink()
+
+    # Next scheduled run: restore, nothing new, no second brief
+    st.decrypt_file(enc, db)
+    before = len(mail.modifications)
+    assert main(["run", "--state", str(db)]) == 0
+    assert len(mail.sent) == 1
+    assert len(mail.modifications) == before
+
+    # Dry run with --force-brief sends nothing
+    assert main(["run", "--state", str(db), "--dry-run", "--force-brief"]) == 0
+    assert len(mail.sent) == 1
