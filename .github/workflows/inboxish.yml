@@ -14,8 +14,8 @@ name: inboxish
 
 on:
   schedule:
-    # minutes 7/22/37/52: runs at :00 are often delayed by GitHub's busiest moment
-    - cron: "7,22,37,52 * * * *"
+    # :00, :15, :30 and :45 (GitHub may start a run a few minutes late, most often at :00)
+    - cron: "0,15,30,45 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:

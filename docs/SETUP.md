@@ -125,7 +125,7 @@ gh secret set INBOXISH_CONFIG -R pr777x/mischief-playground < config.yaml
 3. **Actions > inboxish > Run workflow**: tick **Dry run** for the first run and check the log.
    Then run it again without dry run, with `lookback_days` = `3` to label the last few days.
 
-From then on it runs every 15 minutes (at :07, :22, :37 and :52; GitHub often starts
+From then on it runs every 15 minutes (at :00, :15, :30 and :45; GitHub often starts
 scheduled runs a few minutes late). Runs with no new mail don't call Claude, so running
 often costs no more than running rarely. To change it, edit the `cron:` line in
 `.github/workflows/inboxish.yml` (times are UTC). On a private repo, keep it to every
