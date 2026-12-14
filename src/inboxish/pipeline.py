@@ -172,8 +172,13 @@ class Pipeline:
     def _fetch_new(self, stats: RunStats) -> list[Email]:
         cfg = self.config.triage
         # Listing ids is cheap (500 per page); list generously so a backfill keeps
-        # making progress past the newest few hundred already-known messages.
-        ids = self.mail.list_inbox_ids(cfg.lookback_days, max_results=min(max(cfg.max_per_run * 20, 500), 20000))
+        # making progress past the newest few hundred already-known messages. A
+        # history backfill (a long lookback) lists the whole window, so it never
+        # stalls once the newest tens of thousands are sorted.
+        limit = min(max(cfg.max_per_run * 20, 500), 20000)
+        if cfg.lookback_days > 30:
+            limit = 250_000
+        ids = self.mail.list_inbox_ids(cfg.lookback_days, max_results=limit)
         known = self.store.known_ids(ids)
         todo = [i for i in ids if i not in known][: cfg.max_per_run]
         ours = {label.lower() for label in self.config.all_labels}

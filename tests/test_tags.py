@@ -142,3 +142,51 @@ def test_old_state_file_is_migrated(tmp_path):
     s.save_decision(e, Classification(Category.RECEIPT, 0.9, "x", tags=["Purchases"]))
     assert s.get_message("m2").tags == ["Purchases"]
     s.close()
+
+
+def site_config(**extra):
+    return Config.model_validate(
+        {
+            "timezone": "America/New_York",
+            "rules": [
+                {"name": "Shop A support", "to": "support@shopa.example", "category": "needs_me"},
+                {"name": "Shop B support", "to": "support@shopb.example", "category": "needs_me"},
+            ],
+            "tags": [
+                {"name": "Shop A", "to": ["support@shopa.example"]},
+                {"name": "Shop B", "to": "support@shopb.example"},
+            ],
+            **extra,
+        }
+    )
+
+
+def test_site_support_mail_is_needs_me_and_tagged_by_site(store, mail):
+    cfg = site_config()
+    a = mail.add(make_email(sender="customer@gmail.example", subject="Where is my order?", to=["Support@ShopA.example"]))
+    b = mail.add(make_email(sender="buyer@yahoo.example", subject="Sizing", to=["support@shopb.example"], headers=NEWSLETTER_HEADERS))
+    other = mail.add(make_email(sender="friend@x.example", subject="hi", to=[ME]))
+    run(cfg, store, mail)
+    assert "Inboxish/Needs me" in labels(mail, a.id) and "Inboxish/Shop A" in labels(mail, a.id)
+    assert "Inboxish/Shop B" not in labels(mail, a.id)
+    # your rule wins even over newsletter-looking headers
+    assert "Inboxish/Needs me" in labels(mail, b.id) and "Inboxish/Shop B" in labels(mail, b.id)
+    assert not any(lbl in labels(mail, other.id) for lbl in ("Inboxish/Shop A", "Inboxish/Shop B"))
+
+
+def test_site_mail_forwarded_to_you_matches_delivery_headers(store, mail):
+    cfg = site_config()
+    # Bcc'd or forwarded: the site address is only in the delivery headers.
+    e = mail.add(make_email(sender="c@gmail.example", subject="Refund", to=[ME], headers={"x-forwarded-to": "support@shopa.example"}))
+    f = mail.add(make_email(sender="c2@gmail.example", subject="Q", to=["undisclosed-recipients:;"], headers={"delivered-to": "Support@ShopB.example"}))
+    run(cfg, store, mail)
+    assert {"Inboxish/Needs me", "Inboxish/Shop A"} <= set(labels(mail, e.id))
+    assert {"Inboxish/Needs me", "Inboxish/Shop B"} <= set(labels(mail, f.id))
+
+
+def test_tag_to_matches_cc_and_globs():
+    cfg = Config.model_validate({"tags": [{"name": "Shop", "to": "*@shopa.example"}]})
+    tag = cfg.tag_named("Shop")
+    assert tag.matches("x@y.example", "s", "b", ["me@me.example", "orders@shopa.example"])
+    assert not tag.matches("x@y.example", "s", "b", ["me@me.example"])
+    assert not tag.matches("x@y.example", "s", "b")

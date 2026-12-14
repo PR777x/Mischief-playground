@@ -10,6 +10,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal
 
@@ -202,18 +203,20 @@ def _as_list(v):
 class Tag(BaseModel):
     """An extra topic label (e.g. "Tickets & Events") added on top of the main
     category. A message can carry several. It matches if ANY condition matches:
-    a sender glob, a phrase in the subject or body, or (for mail Claude reads)
-    Claude deciding the description fits."""
+    a sender glob, a recipient glob (To/Cc or the address it was delivered to),
+    a phrase in the subject or body, or (for mail Claude reads) Claude deciding
+    the description fits."""
 
     name: str
     description: str = ""
     from_: list[str] = Field(default_factory=list, alias="from")
+    to: list[str] = Field(default_factory=list)  # globs against To/Cc/delivered-to addresses
     subject_contains: list[str] = Field(default_factory=list)
     body_contains: list[str] = Field(default_factory=list)
 
     model_config = {"populate_by_name": True}
 
-    @field_validator("from_", "subject_contains", "body_contains", mode="before")
+    @field_validator("from_", "to", "subject_contains", "body_contains", mode="before")
     @classmethod
     def _listify(cls, v):
         return [str(x) for x in _as_list(v) if str(x).strip()]
@@ -230,10 +233,12 @@ class Tag(BaseModel):
             raise ValueError("tag names must be 40 characters or fewer")
         return v
 
-    def matches(self, sender: str, subject: str, body: str) -> bool:
+    def matches(self, sender: str, subject: str, body: str, recipients: Iterable[str] = ()) -> bool:
         s, subj, b = sender.lower(), subject.lower(), body.lower()
+        rcpts = [r.lower() for r in recipients]
         return (
             any(fnmatch.fnmatch(s, g.lower()) for g in self.from_)
+            or any(fnmatch.fnmatch(r, g.lower()) for g in self.to for r in rcpts)
             or any(p.lower() in subj for p in self.subject_contains)
             or any(p.lower() in b for p in self.body_contains)
         )

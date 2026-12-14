@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
+from email.utils import getaddresses
 from enum import Enum
 from typing import Any
 
@@ -66,6 +67,10 @@ CATEGORY_ORDER: list[Category] = [
 ]
 
 
+def _plain_addresses(value: str) -> list[str]:
+    return [a for _, a in getaddresses([value]) if "@" in a] if value else []
+
+
 @dataclass
 class Email:
     """A single message as inboxish sees it (provider-independent)."""
@@ -107,6 +112,18 @@ class Email:
 
     def header(self, name: str) -> str:
         return self.headers.get(name.lower(), "")
+
+    @property
+    def recipients(self) -> list[str]:
+        """Every address this message was sent to: To, Cc, and the delivery headers
+        that show which of your addresses received it (e.g. a forwarding alias or Bcc)."""
+        out: list[str] = []
+        extra = (self.headers.get(h, "") for h in ("delivered-to", "x-original-to", "x-forwarded-to", "envelope-to"))
+        for addr in [*self.to, *self.cc, *(a for v in extra for a in _plain_addresses(v))]:
+            a = addr.strip().lower()
+            if a and a not in out:
+                out.append(a)
+        return out
 
 
 @dataclass

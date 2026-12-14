@@ -138,7 +138,7 @@ brief now** to get one immediately.
 A normal run looks back 2 days and sorts at most 100 emails. To sort older mail that's
 still in your inbox, use **Actions > inboxish > Run workflow** with:
 
-- `lookback_days`: `365` (or however far back you want)
+- `lookback_days`: `365`, or `9999` for everything still in your inbox
 - `max_messages`: `1000`
 - **Skip Claude**: tick it for a free, rules-only backfill, or leave it off for better
   sorting (roughly $0.25 per 1,000 emails)

@@ -27,7 +27,8 @@ Calendar APIs, and typically **$1-5/month** of Claude usage with a hard cap you 
   whole domain.
 - **Topic tags:** extra labels on top of the five categories, such as
   *Purchases*, *Deliveries*, *Tickets & Events*, *Travel*, *Bills & Payments* and
-  *Account Security*, plus any you define (say, *Home Projects*). One email can carry
+  *Account Security*, plus any you define (say, *Home Projects*, or one per address
+  your mail is sent to, like a shop's support inbox). One email can carry
   several; the category and "Needs me" flag work as before.
 - **Reply drafts:** for "Needs me" mail that asks something, a reply draft is waiting
   in Gmail Drafts. It is **never sent** for you.

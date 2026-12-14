@@ -59,6 +59,8 @@ tags:
   #   description: "Contractors and work on the house: roofing, plumbing, electrical"
   #   from: ["*@roofpros.example", "*@cityplumbing.example"]
   #   subject_contains: ["estimate", "quote", "appointment"]
+  # - name: My Shop                      # label by the address the mail was sent TO
+  #   to: ["support@myshop.example"]     # matches To, Cc, or the address it was delivered to
 default_tags: true          # false = only your own tags
 
 llm:

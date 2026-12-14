@@ -22,7 +22,7 @@ def keyword_tags(email: Email, cls: Classification, config: Config) -> list[str]
     for tag in config.active_tags:
         if cls.category in _PROMO and tag.name.lower() not in custom:
             continue
-        if tag.matches(email.sender, email.subject, email.body_text or email.snippet or ""):
+        if tag.matches(email.sender, email.subject, email.body_text or email.snippet or "", email.recipients):
             out.append(tag.name)
     if cls.package is not None and cls.category not in _PROMO and config.tag_named("Deliveries"):
         out.append(config.tag_named("Deliveries").name)  # type: ignore[union-attr]

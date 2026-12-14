@@ -50,7 +50,7 @@ def classify_by_rules(email: Email, config: Config, learned: dict[str, Category]
         return Classification(learned[key], 0.93, "learned", reason=f"you previously filed mail from {domain} here")
 
     # 2. Your explicit config rules (first match wins)
-    recipients = [*email.to, *email.cc]
+    recipients = email.recipients
     for rule in config.rules:
         if rule.matches(sender, subject, recipients, body):
             return Classification(rule.category, 0.99, f"rule:{rule.name or 'unnamed'}", reason="matched your rule")
