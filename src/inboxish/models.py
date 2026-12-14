@@ -137,11 +137,13 @@ class Classification:
     summary: str = ""
     deadlines: list[Deadline] = field(default_factory=list)
     package: PackageInfo | None = None
+    tags: list[str] = field(default_factory=list)  # extra topic labels, e.g. "Deliveries"
 
     def to_json_fields(self) -> dict[str, Any]:
         return {
             "deadlines_json": json.dumps([asdict(d) for d in self.deadlines]),
             "package_json": json.dumps(asdict(self.package)) if self.package else "",
+            "tags_json": json.dumps(self.tags),
         }
 
 

@@ -449,15 +449,17 @@ def create_app(
             except ValueError:
                 category = None
         search = (qp.get("q") or "").strip()[:200]
+        tag = (qp.get("tag") or "").strip()[:60]
         try:
             offset = max(0, int(qp.get("offset") or 0))
         except ValueError:
             offset = 0
-        rows = store.messages(category=category, search=search or None, limit=PAGE_SIZE + 1, offset=offset)
+        rows = store.messages(category=category, search=search or None, limit=PAGE_SIZE + 1, offset=offset, tag=tag or None)
         has_next = len(rows) > PAGE_SIZE
         rows = rows[:PAGE_SIZE]
         all_counts = store.category_counts(datetime(1970, 1, 1, tzinfo=timezone.utc))
-        filters = {"category": category.value if category else "", "q": search}
+        tag_counts = store.tag_counts(datetime(1970, 1, 1, tzinfo=timezone.utc))
+        filters = {"category": category.value if category else "", "q": search, "tag": tag}
         back = urlencode({k: v for k, v in {**filters, "offset": offset or ""}.items() if v})
 
         def page_url(off: int) -> str:
@@ -465,7 +467,11 @@ def create_app(
             return "/messages" + ("?" + urlencode(q) if q else "")
 
         def cat_url(cat: str) -> str:
-            q = {k: v for k, v in {"category": cat, "q": search}.items() if v}
+            q = {k: v for k, v in {"category": cat, "q": search, "tag": tag}.items() if v}
+            return "/messages" + ("?" + urlencode(q) if q else "")
+
+        def tag_url(t: str) -> str:
+            q = {k: v for k, v in {"category": category.value if category else "", "q": search, "tag": t}.items() if v}
             return "/messages" + ("?" + urlencode(q) if q else "")
 
         return render(
@@ -479,6 +485,9 @@ def create_app(
             prev_url=page_url(max(0, offset - PAGE_SIZE)) if offset else "",
             next_url=page_url(offset + PAGE_SIZE) if has_next else "",
             cat_url=cat_url,
+            tag=tag,
+            tag_url=tag_url,
+            tag_counts=tag_counts,
             all_counts=all_counts,
             all_total=sum(all_counts.values()),
             back=back,

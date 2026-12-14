@@ -464,3 +464,17 @@ def test_serve_refuses_non_loopback(monkeypatch) -> None:
     assert calls == {"host": "0.0.0.0", "port": 9999}
     serve(Store(":memory:"), Config())
     assert calls == {"host": "127.0.0.1", "port": 8765}
+
+
+def test_messages_tag_pills_and_filter() -> None:
+    store = Store(":memory:")
+    store.save_decision(make_email(1, "orders@tix.example", "Your tickets", 1),
+                        Classification(Category.RECEIPT, 0.9, "heuristic:receipt", tags=["Tickets & Events", "Purchases"]))
+    store.save_decision(make_email(2, "a@b.example", "Lunch?", 2), Classification(Category.NEEDS_ME, 0.9, "llm"))
+    client = TestClient(create_app(store, config()))
+    html = client.get("/messages").text
+    assert "Tickets &amp; Events" in html and "tag=Tickets+%26+Events" in html
+    html = client.get("/messages?tag=tickets+%26+events").text
+    assert "Your tickets" in html and "Lunch?" not in html
+    html = client.get("/messages?tag=%3Cscript%3E").text  # unknown tag: empty, escaped
+    assert "<script>" not in html and "Nothing matches" in html

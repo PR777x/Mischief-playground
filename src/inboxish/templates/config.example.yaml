@@ -43,6 +43,18 @@ rules:
   #   subject_contains: "call for speakers"
   #   category: junk
 
+# Topic tags: extra labels added ON TOP of the five categories above (an email
+# can have several, e.g. "Receipt" + "Tickets & Events"). Built in: Purchases,
+# Deliveries, Tickets & Events, Travel, Bills & Payments, Account Security.
+# Add your own below; a tag matches on ANY of its conditions, and Claude also
+# uses the description for the mail it reads. Same name as a built-in = yours wins.
+tags:
+  # - name: Home Projects
+  #   description: "Contractors and work on the house: roofing, plumbing, electrical"
+  #   from: ["*@roofpros.example", "*@cityplumbing.example"]
+  #   subject_contains: ["estimate", "quote", "appointment"]
+default_tags: true          # false = only your own tags
+
 llm:
   enabled: true                       # false = free, rules-only mode
   classify_model: claude-haiku-5-5    # cheap and fast; only unsure mail is sent

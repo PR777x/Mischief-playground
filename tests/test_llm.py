@@ -54,7 +54,7 @@ def parsed(items, stop="end_turn"):
 
 
 def item(id, category="fyi", **kw):
-    base = dict(id=id, category=category, confidence=0.8, needs_reply=False, summary="s", reason="r", deadlines=[], package=None)
+    base = dict(id=id, category=category, confidence=0.8, needs_reply=False, summary="s", reason="r", deadlines=[], package=None, tags=[])
     base.update(kw)
     return _Item(**base)
 

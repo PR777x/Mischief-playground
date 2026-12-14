@@ -42,6 +42,8 @@ RECEIPTS = [
     ("Grocer", "no-reply@grocer.example", "Receipt for your order", "Thanks for your order. Total $82.40. Receipt attached."),
     ("ParcelCo", "notify@parcelco.example", "Out for delivery today", "Your package from Hardware Hub is out for delivery. USPS tracking 9400111899223817264512."),
     ("City Utilities", "noreply@cityutil.example", "Your bill is ready", "Your December statement is available. Amount due $64.12 by Dec 28."),
+    ("TixHub", "orders@tixhub.example", "Your tickets: The Midnight Owls - Riverside Amphitheater", "Order #TX-88213 confirmed. 2 tickets, Sat Jan 17, 8:00 PM. Doors 7:00 PM. Mobile tickets are in the app."),
+    ("SkyLine Air", "reservations@skyline-air.example", "Your flight confirmation - BOS to DEN", "Confirmation code QX7P2L. Departs Fri Jan 9, 6:45 AM. Check in opens 24 hours before departure."),
 ]
 
 FYI = [

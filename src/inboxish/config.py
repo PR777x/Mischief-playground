@@ -16,7 +16,9 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from .models import Category
+from .models import CATEGORY_TITLES, Category
+
+CATEGORY_TITLE_SET = set(CATEGORY_TITLES.values())
 
 DEFAULT_CONFIG_PATHS = [
     Path("config.yaml"),
@@ -100,6 +102,104 @@ class Rule(BaseModel):
             if self.body_contains.lower() not in body.lower():
                 return False
         return checks > 0
+
+
+def _as_list(v):
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [v]
+    return list(v)
+
+
+class Tag(BaseModel):
+    """An extra topic label (e.g. "Tickets & Events") added on top of the main
+    category. A message can carry several. It matches if ANY condition matches:
+    a sender glob, a phrase in the subject or body, or (for mail Claude reads)
+    Claude deciding the description fits."""
+
+    name: str
+    description: str = ""
+    from_: list[str] = Field(default_factory=list, alias="from")
+    subject_contains: list[str] = Field(default_factory=list)
+    body_contains: list[str] = Field(default_factory=list)
+
+    model_config = {"populate_by_name": True}
+
+    @field_validator("from_", "subject_contains", "body_contains", mode="before")
+    @classmethod
+    def _listify(cls, v):
+        return [str(x) for x in _as_list(v) if str(x).strip()]
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        v = " ".join(str(v).split())
+        if not v:
+            raise ValueError("a tag needs a name")
+        if "/" in v:
+            raise ValueError("tag names can't contain '/' (use '&' or '-')")
+        if len(v) > 40:
+            raise ValueError("tag names must be 40 characters or fewer")
+        return v
+
+    def matches(self, sender: str, subject: str, body: str) -> bool:
+        s, subj, b = sender.lower(), subject.lower(), body.lower()
+        return (
+            any(fnmatch.fnmatch(s, g.lower()) for g in self.from_)
+            or any(p.lower() in subj for p in self.subject_contains)
+            or any(p.lower() in b for p in self.body_contains)
+        )
+
+
+DEFAULT_TAGS: list[dict] = [
+    {
+        "name": "Purchases",
+        "description": "Order confirmations and receipts for things the user bought",
+        "subject_contains": ["order confirmation", "your order", "order #", "order number", "thanks for your order",
+                             "thank you for your order", "purchase confirmation", "your receipt", "receipt for",
+                             "order received", "order placed"],
+    },
+    {
+        "name": "Deliveries",
+        "description": "Shipping and delivery updates: shipped, on its way, out for delivery, delivered",
+        "subject_contains": ["has shipped", "have shipped", "was shipped", "shipped:", "on its way", "on the way",
+                             "out for delivery", "delivered", "delivery update", "delivery scheduled", "arriving",
+                             "shipment", "tracking"],
+    },
+    {
+        "name": "Tickets & Events",
+        "description": "Concert, show, sports and event tickets, ticket purchases and event reminders",
+        "from": ["*@*ticketmaster.com", "*@*livenation.com", "*@*seatgeek.com", "*@*stubhub.com", "*@*axs.com",
+                 "*@*eventbrite.com", "*@*vividseats.com", "*@*dice.fm", "*@*etix.com", "*@*tixr.com"],
+        "subject_contains": ["your tickets", "your ticket", "e-ticket", "ticket confirmation", "tickets confirmed",
+                             "ticket order", "mobile tickets", "event reminder", "concert", "admission"],
+    },
+    {
+        "name": "Travel",
+        "description": "Flights, hotels, rental cars, trip itineraries and boarding passes",
+        "from": ["*@*airbnb.com", "*@*expedia.com", "*@*booking.com", "*@*hotels.com", "*@*united.com",
+                 "*@*delta.com", "*@*southwest.com", "*@*aa.com", "*@*jetblue.com", "*@*marriott.com",
+                 "*@*hilton.com", "*@*hertz.com", "*@*enterprise.com", "*@*vrbo.com"],
+        "subject_contains": ["itinerary", "boarding pass", "your flight", "flight confirmation", "booking confirmation",
+                             "hotel reservation", "hotel confirmation", "check in for", "check-in for", "your trip",
+                             "car rental", "rental car"],
+    },
+    {
+        "name": "Bills & Payments",
+        "description": "Bills, statements, payment due notices, autopay and payment confirmations",
+        "subject_contains": ["bill is ready", "your bill", "statement is ready", "statement is available",
+                             "new statement", "payment due", "payment received", "payment confirmation",
+                             "payment scheduled", "autopay", "amount due", "past due", "invoice"],
+    },
+    {
+        "name": "Account Security",
+        "description": "Security alerts, new sign-ins, verification codes and password resets",
+        "subject_contains": ["security alert", "new sign-in", "new sign in", "new login", "sign-in attempt",
+                             "verification code", "password reset", "reset your password", "two-factor",
+                             "2-step", "suspicious", "login code", "one-time code"],
+    },
+]
 
 
 class LLMConfig(BaseModel):
@@ -227,6 +327,23 @@ class Config(BaseModel):
     digest: DigestConfig = Field(default_factory=DigestConfig)
     unsubscribe: UnsubscribeConfig = Field(default_factory=UnsubscribeConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
+    # Extra topic labels on top of the five categories. Yours are added to the
+    # built-in set (same name = yours replaces it); default_tags: false drops the built-ins.
+    tags: list[Tag] = Field(default_factory=list)
+    default_tags: bool = True
+
+    @model_validator(mode="after")
+    def _check_tag_names(self):
+        reserved = {t.lower() for t in CATEGORY_TITLE_SET} | {"brief", "drafted"}
+        seen: set[str] = set()
+        for t in self.tags:
+            low = t.name.lower()
+            if low in reserved:
+                raise ValueError("a tag has the same name as a built-in label (Needs me, FYI, ...); rename it")
+            if low in seen:
+                raise ValueError("two tags have the same name")
+            seen.add(low)
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -269,8 +386,21 @@ class Config(BaseModel):
         return f"{self.labels.prefix}/Drafted"
 
     @property
+    def active_tags(self) -> list[Tag]:
+        mine = {t.name.lower() for t in self.tags}
+        base = [Tag.model_validate(d) for d in DEFAULT_TAGS if d["name"].lower() not in mine] if self.default_tags else []
+        return base + list(self.tags)
+
+    def tag_label(self, name: str) -> str:
+        return f"{self.labels.prefix}/{name}"
+
+    def tag_named(self, name: str) -> Tag | None:
+        want = name.strip().lower()
+        return next((t for t in self.active_tags if t.name.lower() == want), None)
+
+    @property
     def all_labels(self) -> list[str]:
-        return self.category_labels + [self.brief_label, self.drafted_label]
+        return self.category_labels + [self.tag_label(t.name) for t in self.active_tags] + [self.brief_label, self.drafted_label]
 
     def is_vip(self, sender: str) -> bool:
         s = sender.lower()

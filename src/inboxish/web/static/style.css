@@ -270,3 +270,11 @@ button.small { min-height: 30px; padding: 4px 10px; font-size: 0.82rem; }
 @media (forced-colors: active) {
   .badge::before, .swatch, svg.chart rect.seg { forced-color-adjust: none; }
 }
+
+/* Topic tags (extra labels on top of the category) */
+.chips.tags { flex-basis: 100%; order: 3; }
+.tag-pill {
+  display: inline-block; font-size: 0.75rem; line-height: 1.6; padding: 0 8px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); color: var(--muted); white-space: nowrap;
+}
+.tag-pill:hover { color: var(--text); text-decoration: none; border-color: color-mix(in srgb, var(--text) 40%, transparent); }

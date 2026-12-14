@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from .classify.rules import classify_by_rules
+from .classify.tags import keyword_tags, merge_tags
 from .config import Config
 from .extract import extract_package
 from .llm import LLM
@@ -218,6 +219,8 @@ class Pipeline:
                 final[e.id] = c
             if final[e.id].package is None and final[e.id].category in (Category.RECEIPT, Category.FYI, Category.NEEDS_ME):
                 final[e.id].package = extract_package(e)
+            # Claude's tags (if it read this email) plus keyword/sender matches.
+            final[e.id].tags = merge_tags(self.config, keyword_tags(e, final[e.id], self.config), final[e.id].tags)
         return final
 
     # ------------------------------------------------------------------ act
@@ -236,11 +239,12 @@ class Pipeline:
             remove.append("INBOX")
             if cfg.triage.mark_read_on_archive:
                 remove.append("UNREAD")
+        add = [label] + [cfg.tag_label(t) for t in cls.tags]
         if not self.dry_run:
-            self.mail.modify(email.id, add=[label], remove=remove)
+            self.mail.modify(email.id, add=add, remove=remove)
         if not self.dry_run:
             self.store.save_decision(email, cls, archived=archive)
-        self.decisions.append(Decision(email, cls, labels_added=[label], archived=archive))
+        self.decisions.append(Decision(email, cls, labels_added=add, archived=archive))
         stats.processed += 1
         stats.count(cls.category)
         if archive:

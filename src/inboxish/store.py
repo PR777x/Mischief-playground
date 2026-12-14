@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS messages (
     archived INTEGER DEFAULT 0,
     drafted INTEGER DEFAULT 0,
     corrected_to TEXT DEFAULT NULL,
-    processed_at TEXT NOT NULL
+    processed_at TEXT NOT NULL,
+    tags_json TEXT DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
 CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category);
@@ -130,6 +131,7 @@ class StoredMessage:
     drafted: bool
     corrected_to: Category | None
     processed_at: datetime
+    tags: list[str] = field(default_factory=list)
 
     @property
     def effective_category(self) -> Category:
@@ -164,7 +166,16 @@ def _row_to_msg(r: sqlite3.Row) -> StoredMessage:
         drafted=bool(r["drafted"]),
         corrected_to=Category(r["corrected_to"]) if r["corrected_to"] else None,
         processed_at=datetime.fromisoformat(r["processed_at"]),
+        tags=_tags(r),
     )
+
+
+def _tags(r: sqlite3.Row) -> list[str]:
+    try:
+        v = json.loads(r["tags_json"] or "[]")
+    except (IndexError, KeyError, ValueError):
+        return []
+    return [str(x) for x in v] if isinstance(v, list) else []
 
 
 class Store:
@@ -175,7 +186,14 @@ class Store:
         self.conn = sqlite3.connect(self.path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after a state file was first created."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(messages)")}
+        if "tags_json" not in cols:
+            self.conn.execute("ALTER TABLE messages ADD COLUMN tags_json TEXT DEFAULT '[]'")
 
     def close(self) -> None:
         self.conn.close()
@@ -227,13 +245,14 @@ class Store:
             c.execute(
                 """INSERT INTO messages(id,thread_id,sender,sender_name,subject,date,category,confidence,source,
                        reason,needs_reply,summary,deadlines_json,package_json,list_unsubscribe,unread_at_classify,
-                       archived,drafted,processed_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                       archived,drafted,processed_at,tags_json)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(id) DO UPDATE SET category=excluded.category, confidence=excluded.confidence,
                        source=excluded.source, reason=excluded.reason, needs_reply=excluded.needs_reply,
                        summary=excluded.summary, deadlines_json=excluded.deadlines_json,
                        package_json=excluded.package_json, archived=excluded.archived,
-                       drafted=MAX(drafted, excluded.drafted), processed_at=excluded.processed_at""",
+                       drafted=MAX(drafted, excluded.drafted), processed_at=excluded.processed_at,
+                       tags_json=excluded.tags_json""",
                 (
                     email.id,
                     email.thread_id,
@@ -254,6 +273,7 @@ class Store:
                     int(archived),
                     int(drafted),
                     _iso(utcnow()),
+                    f["tags_json"],
                 ),
             )
 
@@ -277,9 +297,13 @@ class Store:
         limit: int = 500,
         search: str | None = None,
         offset: int = 0,
+        tag: str | None = None,
     ) -> list[StoredMessage]:
         q = "SELECT * FROM messages WHERE 1=1"
         args: list = []
+        if tag:
+            q += " AND EXISTS (SELECT 1 FROM json_each(COALESCE(tags_json,'[]')) WHERE lower(value) = lower(?))"
+            args.append(tag)
         if since:
             q += " AND date >= ?"
             args.append(_iso(since))
@@ -410,6 +434,14 @@ class Store:
             (_iso(since),),
         ).fetchall()
         return {r["c"]: r["n"] for r in rows}
+
+    def tag_counts(self, since: datetime) -> dict[str, int]:
+        rows = self.conn.execute(
+            "SELECT j.value AS t, COUNT(*) AS n FROM messages m, json_each(COALESCE(m.tags_json,'[]')) j "
+            "WHERE m.date >= ? GROUP BY j.value ORDER BY n DESC",
+            (_iso(since),),
+        ).fetchall()
+        return {r["t"]: r["n"] for r in rows}
 
     def accuracy(self, since: datetime | None = None) -> tuple[int, int]:
         """(total classified, total corrected) - a rough accuracy signal."""

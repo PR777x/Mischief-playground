@@ -25,6 +25,10 @@ Calendar APIs, and typically **$1-5/month** of Claude usage with a hard cap you 
 - **Learns from you:** move a message to the right label in Gmail (on your phone too)
   and inboxish learns that sender. Two senders from the same company teach it the
   whole domain.
+- **Topic tags:** extra labels on top of the five categories, such as
+  *Purchases*, *Deliveries*, *Tickets & Events*, *Travel*, *Bills & Payments* and
+  *Account Security*, plus any you define (say, *Home Projects*). One email can carry
+  several; the category and "Needs me" flag work as before.
 - **Reply drafts:** for "Needs me" mail that asks something, a reply draft is waiting
   in Gmail Drafts. It is **never sent** for you.
 - **Morning brief:** replies owed (with summaries), today's calendar, deadlines in
