@@ -7,6 +7,7 @@ carrying an inboxish label is never re-processed.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -25,6 +26,8 @@ log = logging.getLogger(__name__)
 # Rule sources whose CATEGORY must win over Claude's opinion (you told us).
 AUTHORITATIVE_SOURCES = ("learned", "rule:")
 BULK = (Category.NEWSLETTER, Category.JUNK, Category.RECEIPT)
+BATCH = 200  # emails fetched, sorted and labeled at a time
+MAX_FAILURES_IN_A_ROW = 25
 
 
 @dataclass
@@ -63,16 +66,33 @@ class Pipeline:
             stats.corrections_learned = self.learn_from_feedback()
             newly_muted = self._update_mutes()
             sync_keeps(self.mail, self.store, self.config, dry_run=self.dry_run)
-            emails = self._fetch_new(stats)
-            if emails:
-                classifications = self._classify(emails, stats)
-                for email in emails:
-                    try:
-                        self._act(email, classifications[email.id], stats)
-                    except Exception as e:  # keep going; one bad message must not stop the run
-                        stats.errors += 1
-                        log.exception("failed to act on a message: %s", type(e).__name__)
-                self._draft_replies(stats)
+            # Work in batches (fetch, sort, label), so a big backfill saves its
+            # progress as it goes and stops cleanly when its time is up.
+            todo = self._pending_ids()
+            started = time.monotonic()
+            budget = self.config.triage.max_run_minutes * 60
+            for i in range(0, len(todo), BATCH):
+                if i and time.monotonic() - started > budget:
+                    log.info(
+                        "time limit reached (%d min): %d email(s) left for the next run",
+                        self.config.triage.max_run_minutes, len(todo) - i,
+                    )
+                    break
+                emails, gave_up = self._fetch(todo[i : i + BATCH], stats)
+                if emails:
+                    classifications = self._classify(emails, stats)
+                    for email in emails:
+                        try:
+                            self._act(email, classifications[email.id], stats)
+                        except Exception as e:  # keep going; one bad message must not stop the run
+                            stats.errors += 1
+                            log.exception("failed to act on a message: %s", type(e).__name__)
+                if gave_up:
+                    log.warning("Gmail keeps refusing requests (rate limit); stopping early, the rest will be picked up next run")
+                    break
+                if len(todo) > BATCH:
+                    log.info("sorted %d of %d", min(i + BATCH, len(todo)), len(todo))
+            self._draft_replies(stats)
             # After new mail is labeled, so it keeps its labels: clear out what's
             # left in the inbox from senders muted since the last run.
             stats.archived += self._sweep_muted(newly_muted)
@@ -170,7 +190,8 @@ class Pipeline:
         return learned
 
     # ---------------------------------------------------------------- fetch
-    def _fetch_new(self, stats: RunStats) -> list[Email]:
+    def _pending_ids(self) -> list[str]:
+        """Ids of inbox mail in the lookback window that haven't been sorted yet, newest first."""
         cfg = self.config.triage
         # Listing ids is cheap (500 per page); list generously so a backfill keeps
         # making progress past the newest few hundred already-known messages. A
@@ -181,17 +202,26 @@ class Pipeline:
             limit = 250_000
         ids = self.mail.list_inbox_ids(cfg.lookback_days, max_results=limit)
         known = self.store.known_ids(ids)
-        todo = [i for i in ids if i not in known][: cfg.max_per_run]
+        return [i for i in ids if i not in known][: cfg.max_per_run]
+
+    def _fetch(self, todo: list[str], stats: RunStats) -> tuple[list[Email], bool]:
+        """Fetch these messages. Returns (emails to sort, gave_up): gave_up is True
+        when Gmail refused so many in a row that carrying on is pointless."""
         ours = {label.lower() for label in self.config.all_labels}
         brief_label = self.config.brief_label.lower()
         emails: list[Email] = []
+        failed_in_a_row = 0
         for mid in todo:
             try:
                 e = self.mail.get_message(mid)
             except Exception as ex:
                 stats.errors += 1
+                failed_in_a_row += 1
                 log.warning("could not fetch a message: %s", type(ex).__name__)
+                if failed_in_a_row >= MAX_FAILURES_IN_A_ROW:
+                    return emails, True
                 continue
+            failed_in_a_row = 0
             lowered = [label.lower() for label in e.labels]
             if brief_label in lowered:
                 stats.skipped += 1  # our own brief / digest
@@ -209,7 +239,7 @@ class Pipeline:
                         log.warning("could not record an already-labeled message: %s", type(ex).__name__)
                 continue
             emails.append(e)
-        return emails
+        return emails, False
 
     # ------------------------------------------------------------- classify
     def _classify(self, emails: list[Email], stats: RunStats) -> dict[str, Classification]:

@@ -159,8 +159,10 @@ still in your inbox, use **Actions > inboxish > Run workflow** with:
 - **Skip Claude**: tick it for a free, rules-only backfill, or leave it off for better
   sorting (roughly $0.25 per 1,000 emails)
 
-Each run sorts the newest 1,000 emails it hasn't seen yet, so run it again until the log
-says `processed=0`. Old mail only gets labels: no reply drafts are written for anything
+Each run sorts up to `max_messages` emails it hasn't seen yet, newest first, 200 at a
+time, saving as it goes. It stops starting new batches after 60 minutes
+(`triage.max_run_minutes`), or early if Gmail keeps saying "slow down", so start it
+again until the log says `processed=0`. Old mail only gets labels: no reply drafts are written for anything
 older than `drafts.max_age_days` (3). Mail you already archived isn't touched.
 
 ---

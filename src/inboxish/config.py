@@ -123,6 +123,9 @@ class LabelsConfig(BaseModel):
 class TriageConfig(BaseModel):
     lookback_days: int = 2
     max_per_run: int = 100
+    # Stop starting new batches after this long, so a big backfill ends (and
+    # saves its progress) before GitHub's time limit. The next run continues.
+    max_run_minutes: int = Field(default=60, ge=1)
     # Archiving is OFF for every category until you turn it on.
     archive: dict[str, bool] = Field(
         default_factory=lambda: {"newsletter": False, "receipt": False, "junk": False}

@@ -329,3 +329,38 @@ def test_backfill_never_drafts_replies_to_old_mail(config, store, mail):
     llm = FakeLLM(config)
     Pipeline(config, store, mail, llm, now=NOW).run_triage()
     assert new.id in llm.draft_calls and old.id not in llm.draft_calls
+
+
+def test_backfill_works_in_batches_and_stops_when_gmail_keeps_refusing(config, store, mail, monkeypatch):
+    import inboxish.pipeline as pl
+    from inboxish.pipeline import Pipeline
+
+    monkeypatch.setattr(pl, "BATCH", 5)
+    monkeypatch.setattr(pl, "MAX_FAILURES_IN_A_ROW", 3)
+    ids = [mail.add(make_email(sender=f"s{i}@x.example", subject="hello", hours_ago=i + 1)).id for i in range(12)]
+    real_get = mail.get_message
+    refused = set(ids[5:])  # everything after the first batch fails
+
+    def get(mid):
+        if mid in refused:
+            raise RuntimeError("rate limited")
+        return real_get(mid)
+
+    monkeypatch.setattr(mail, "get_message", get)
+    stats = Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert stats.processed == 5  # the first batch was sorted and saved
+    assert stats.errors == 3  # then it gave up instead of hammering Gmail
+    assert all(store.has_message(i) for i in ids[:5]) and not any(store.has_message(i) for i in ids[5:])
+
+
+def test_backfill_stops_starting_batches_after_time_limit(config, store, mail, monkeypatch):
+    import inboxish.pipeline as pl
+    from inboxish.pipeline import Pipeline
+
+    monkeypatch.setattr(pl, "BATCH", 4)
+    for i in range(10):
+        mail.add(make_email(sender=f"s{i}@x.example", subject="hello", hours_ago=i + 1))
+    clock = iter(range(0, 100_000, 7200))  # each check is two hours later
+    monkeypatch.setattr(pl.time, "monotonic", lambda: next(clock))
+    stats = Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert stats.processed == 4  # one batch, then the 60-minute limit

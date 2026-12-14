@@ -487,3 +487,28 @@ def test_label_colors_trash_and_search() -> None:
     assert svc.calls_to("messages.list")[-1]["q"] == "in:inbox from:x@y.example"
     gp.trash("a")
     assert "TRASH" in svc.messages["a"]["labelIds"]
+
+
+def test_403_rate_limit_is_retried_but_other_403_is_not() -> None:
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    from inboxish.providers._google import execute_with_retry
+
+    limited = HttpError(httplib2.Response({"status": 403}), b'{"error": {"errors": [{"reason": "rateLimitExceeded"}]}}', uri="x")
+
+    class Req:
+        def __init__(self, errs):
+            self.errs = list(errs)
+
+        def execute(self):
+            if self.errs:
+                raise self.errs.pop(0)
+            return "ok"
+
+    waits: list[float] = []
+    assert execute_with_retry(Req([limited, limited]), sleep=waits.append) == "ok"
+    assert waits == [2.0, 4.0]
+    with pytest.raises(HttpError):
+        execute_with_retry(Req([http_error(403)]), sleep=waits.append)
+    assert waits == [2.0, 4.0]  # a plain 403 (no permission) isn't retried
