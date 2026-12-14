@@ -265,12 +265,14 @@ class Pipeline:
             return
         if self._llm_budget_left() - (self.llm.usage.cost_usd if self.llm else 0) <= 0:
             return
+        oldest = self._now() - timedelta(days=dcfg.max_age_days)
         candidates = [
             d
             for d in self.decisions
             if d.classification.category == Category.NEEDS_ME
             and d.classification.needs_reply
             and d.email.id not in self._no_draft
+            and d.email.date >= oldest  # a backfill must not draft replies to old conversations
         ]
         candidates.sort(key=lambda d: d.email.date, reverse=True)
         for d in candidates[: dcfg.max_per_run]:

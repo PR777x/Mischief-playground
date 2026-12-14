@@ -78,6 +78,7 @@ drafts:
   max_per_run: 3
   tone: "friendly, clear and concise"
   signature: ""
+  max_age_days: 3           # only draft replies to mail from the last N days
   about_me: ""              # e.g. "I run product at a 20-person startup; I'm direct and brief."
 
 digest:

@@ -271,6 +271,7 @@ class DraftsConfig(BaseModel):
     tone: str = "friendly, clear and concise"
     signature: str = ""
     about_me: str = ""  # a sentence or two of context that helps drafts sound like you
+    max_age_days: int = Field(default=3, ge=0)  # no drafts for older mail (e.g. during a backfill)
 
 
 class DigestConfig(BaseModel):

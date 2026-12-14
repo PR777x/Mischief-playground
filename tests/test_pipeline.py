@@ -320,3 +320,12 @@ def test_backfill_reaches_past_the_first_few_hundred(store, mail):
     for _ in range(25):
         done += Pipeline(cfg, store, mail, None, now=NOW).run_triage().processed
     assert done == 450
+
+
+def test_backfill_never_drafts_replies_to_old_mail(config, store, mail):
+    old = mail.add(make_email(sender="pal@friend.example", subject="Can you help?", body="Can you help me move?", to=[ME], hours_ago=24 * 30))
+    new = mail.add(make_email(sender="pal2@friend.example", subject="Can you help?", body="Can you help me move?", to=[ME], hours_ago=2))
+    config.triage.lookback_days = 365
+    llm = FakeLLM(config)
+    Pipeline(config, store, mail, llm, now=NOW).run_triage()
+    assert new.id in llm.draft_calls and old.id not in llm.draft_calls
