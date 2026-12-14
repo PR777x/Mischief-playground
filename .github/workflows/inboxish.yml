@@ -14,7 +14,7 @@ name: inboxish
 
 on:
   schedule:
-    # :00, :15, :30 and :45 (GitHub may start a run a few minutes late, most often at :00)
+    # Every 15 minutes: :00, :15, :30 and :45 (GitHub often starts scheduled runs a few minutes late)
     - cron: "0,15,30,45 * * * *"
   workflow_dispatch:
     inputs:
