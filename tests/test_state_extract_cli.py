@@ -250,3 +250,24 @@ def test_store_survives_extreme_dates(tmp_path):
 
     assert _iso(datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=5)))).startswith("0001-01-01")
     assert _iso(datetime(9999, 12, 31, 23, tzinfo=timezone(timedelta(hours=-5)))).startswith("9999-12-31")
+
+
+def test_cli_max_messages_and_no_llm_for_backfill(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from inboxish import cli
+    from inboxish.demo import build_demo_mailbox, demo_calendar
+    from inboxish.store import Store
+
+    now = datetime.now(timezone.utc)
+    mail, cal = build_demo_mailbox(now), demo_calendar(now)
+    calls = []
+    monkeypatch.setattr(cli, "_providers", lambda args, config: (mail, cal))
+    monkeypatch.setattr(cli, "_llm", lambda config, disabled: calls.append(disabled))
+    monkeypatch.setenv("INBOXISH_CONFIG", "timezone: UTC\n")
+    db = tmp_path / "s.db"
+    assert main(["run", "--state", str(db), "--lookback-days", "365", "--max-messages", "7", "--no-llm", "--skip-reports"]) == 0
+    s = Store(db)
+    assert len(s.messages(limit=1000)) == 7
+    assert calls and all(calls)  # Claude was disabled for the whole run
+    s.close()

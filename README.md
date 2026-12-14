@@ -2,7 +2,7 @@
 
 **AI email triage for Gmail that you host yourself on GitHub Actions for free.**
 
-Every 15 minutes inboxish sorts new mail into five labels, writes reply drafts for
+About every 4 hours inboxish sorts new mail into five labels, writes reply drafts for
 mail that needs an answer, and each morning emails you a one-page brief: who's
 waiting on you, today's calendar, deadlines, packages and an FYI skim. Once a week
 it rolls your newsletters into a single digest, with one-click unsubscribe
@@ -67,7 +67,7 @@ See **[docs/SETUP.md](docs/SETUP.md)** (about 15 minutes):
 ## How it works
 
 ```
- every 15 min (GitHub Actions)
+ every ~4 hours (GitHub Actions)
  ┌──────────────────────────────────────────────────────────────────────┐
  │ restore encrypted state ─► decrypt                                   │
  │ 1. learn: did you move any Inboxish/* label in Gmail? → sender rule  │
@@ -148,7 +148,7 @@ rules stay private even though the repo is public.
 
 | | Cost |
 |---|---|
-| GitHub Actions, public repo, every 15 min | $0 |
+| GitHub Actions, public repo, every ~4 hours | $0 |
 | Gmail + Calendar API | $0 |
 | Claude classification (Haiku 5.5, only unsure mail, batched) | ~$0.10-0.50/month at 100 emails/day |
 | Claude reply drafts (Opus 5.5, max 3 per run) | ~$1-4/month depending on how much mail needs replies |

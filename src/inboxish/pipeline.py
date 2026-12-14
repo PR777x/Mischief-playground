@@ -133,7 +133,7 @@ class Pipeline:
         cfg = self.config.triage
         # Listing ids is cheap (500 per page); list generously so a backfill keeps
         # making progress past the newest few hundred already-known messages.
-        ids = self.mail.list_inbox_ids(cfg.lookback_days, max_results=min(max(cfg.max_per_run * 20, 500), 5000))
+        ids = self.mail.list_inbox_ids(cfg.lookback_days, max_results=min(max(cfg.max_per_run * 20, 500), 20000))
         known = self.store.known_ids(ids)
         todo = [i for i in ids if i not in known][: cfg.max_per_run]
         ours = {label.lower() for label in self.config.all_labels}

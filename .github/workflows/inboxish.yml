@@ -1,4 +1,6 @@
-# Runs inboxish every 15 minutes on GitHub's free runners (free for public repos).
+# Runs inboxish about every 4 hours on GitHub's free runners (free for public repos),
+# plus 11:07 and 12:07 UTC so the 7:00 brief goes out on time in US Eastern
+# summer and winter time.
 #
 # Nothing happens until you:
 #   1. add the secrets listed in docs/SETUP.md, and
@@ -13,7 +15,8 @@ name: inboxish
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # minute 7: runs at :00 are often delayed by GitHub's busiest moment
+    - cron: "7 0,4,8,11,12,16,20 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -29,9 +32,17 @@ on:
         type: boolean
         default: false
       lookback_days:
-        description: "Look back this many days (e.g. 7 for a first backfill; blank = config)"
+        description: "Look back this many days (e.g. 365 for a history backfill; blank = config)"
         type: string
         default: ""
+      max_messages:
+        description: "Sort at most this many emails this run (e.g. 1000 for a backfill; blank = config, 100)"
+        type: string
+        default: ""
+      skip_claude:
+        description: "Skip Claude this run (free, rules only; good for a big backfill)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,7 +56,7 @@ jobs:
   triage:
     if: vars.INBOXISH_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 90 # a big backfill can take a while; normal runs take ~2 minutes
     env:
       STATE_DIR: ${{ github.workspace }}/.inboxish-state
     steps:
@@ -99,12 +110,16 @@ jobs:
           FORCE_BRIEF: ${{ inputs.force_brief }}
           FORCE_DIGEST: ${{ inputs.force_digest }}
           LOOKBACK: ${{ inputs.lookback_days }}
+          MAX_MESSAGES: ${{ inputs.max_messages }}
+          SKIP_CLAUDE: ${{ inputs.skip_claude }}
         run: |
           args=(run --state "$STATE_DIR/inboxish.db")
           [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
           [ "$FORCE_BRIEF" = "true" ] && args+=(--force-brief)
           [ "$FORCE_DIGEST" = "true" ] && args+=(--force-digest)
           [ -n "$LOOKBACK" ] && args+=(--lookback-days "$LOOKBACK")
+          [ -n "$MAX_MESSAGES" ] && args+=(--max-messages "$MAX_MESSAGES")
+          [ "$SKIP_CLAUDE" = "true" ] && args+=(--no-llm)
           if [ -z "$INBOXISH_CONFIG" ] && [ -f inboxish.yaml ]; then export INBOXISH_CONFIG_FILE=inboxish.yaml; fi
           inboxish "${args[@]}"
 
@@ -144,16 +159,14 @@ jobs:
 
       - name: Keep the schedule alive
         # GitHub pauses scheduled workflows in repos with no activity for 60 days.
-        # Re-enabling during one hour a day prevents that (scheduled runs are often
-        # late, so the whole hour counts; repeats are harmless). Harmless if it fails.
+        # Re-enabling it on each scheduled run (a handful a day) prevents that.
+        # Harmless if it fails.
         if: github.event_name == 'schedule'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(date -u +%H)" = "06" ]; then
-            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/inboxish.yml/enable" && echo "schedule kept alive"
-          fi
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/inboxish.yml/enable" && echo "schedule kept alive"
 
       - name: Prune old state caches
         # Each run saves a small new cache entry; keep only the 5 newest.

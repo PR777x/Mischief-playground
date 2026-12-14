@@ -117,15 +117,33 @@ gh secret set INBOXISH_CONFIG -R pr777x/mischief-playground < config.yaml
 
 ## 5. Flip the switch
 
-1. Merge the inboxish branch into `main` (GitHub only runs schedules from the default branch).
+1. Make sure the branch with inboxish is the repo's default branch (GitHub only runs schedules
+   from the default branch). In a new repo whose only branch it is, it already is.
 2. **Settings > Secrets and variables > Actions > Variables > New repository variable**:
    `INBOXISH_ENABLED` = `true`
    (or `gh variable set INBOXISH_ENABLED -b true -R pr777x/mischief-playground`).
 3. **Actions > inboxish > Run workflow**: tick **Dry run** for the first run and check the log.
    Then run it again without dry run, with `lookback_days` = `3` to label the last few days.
 
-From then on it runs every 15 minutes. Your first brief arrives after `brief.time` the
-next morning, or tick **Send the morning brief now** to get one immediately.
+From then on it runs about every 4 hours (00:07, 04:07, 08:07, 11:07, 12:07, 16:07 and
+20:07 UTC; the extra 11:07/12:07 runs get a 7:00 US Eastern brief out on time all year).
+To change that, edit the `cron:` line in `.github/workflows/inboxish.yml` (times are UTC).
+Your first brief arrives after `brief.time` the next morning, or tick **Send the morning
+brief now** to get one immediately.
+
+### Sorting older mail (one-time backfill)
+
+A normal run looks back 2 days and sorts at most 100 emails. To sort older mail that's
+still in your inbox, use **Actions > inboxish > Run workflow** with:
+
+- `lookback_days`: `365` (or however far back you want)
+- `max_messages`: `1000`
+- **Skip Claude**: tick it for a free, rules-only backfill, or leave it off for better
+  sorting (roughly $0.25 per 1,000 emails)
+
+Each run sorts the newest 1,000 emails it hasn't seen yet, so run it again until the log
+says `processed=0`. Old mail only gets labels: no reply drafts are written for anything
+older than `drafts.max_age_days` (3). Mail you already archived isn't touched.
 
 ---
 
@@ -159,8 +177,8 @@ and never archives "Needs me" mail.
 | `invalid_grant` / "Token has been expired or revoked" | Your OAuth app is still in *Testing* (7-day tokens), or you revoked access. Publish the app (step 1.3), re-run `inboxish auth --print-secrets`, update `GMAIL_REFRESH_TOKEN`. |
 | Workflow shows "skipped" | Set the variable `INBOXISH_ENABLED=true`. |
 | "Missing secret INBOXISH_STATE_KEY" | Step 2: `inboxish state keygen`, then add the secret. |
-| "Could not decrypt state" | The key changed. Delete the Actions caches (**Actions > Caches**) to start fresh. |
-| No brief | It's sent on the first run after `brief.time` in your `timezone`; GitHub's cron can lag 5-15 minutes. Use **Run workflow > Send the morning brief now** to test. |
+| "Could not decrypt state" | The key changed. The next run starts fresh automatically (learned rules and history restart; Gmail labels stay). |
+| No brief | It's sent on the first run after `brief.time` in your `timezone`; runs are about 4 hours apart and GitHub's cron can lag 5-30 minutes. Use **Run workflow > Send the morning brief now** to test. |
 | Too many Claude calls | Lower `llm.batch_size`, raise `llm.skip_llm_above_confidence` down to 0.8, add rules, or set `llm.enabled: false`. |
 | Schedule stopped after ~60 days | The workflow re-enables itself daily; if it still stopped, re-enable it under **Actions**. |
 | `inboxish doctor` | Checks config, Google sign-in, Gmail access, Claude access and state in one go. |

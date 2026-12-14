@@ -92,6 +92,8 @@ def cmd_run(args) -> int:
     config = load_config(args.config)
     if args.lookback_days:
         config.triage.lookback_days = args.lookback_days
+    if args.max_messages:
+        config.triage.max_per_run = max(1, args.max_messages)
     store = _store(args.state)
     mail, cal = _providers(args, config)
     llm = _llm(config, args.no_llm)
@@ -409,6 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dry-run", action="store_true", help="classify and report, but change nothing in Gmail")
     sp.add_argument("--no-llm", action="store_true", help="rules only, no Claude calls")
     sp.add_argument("--lookback-days", type=int, help="override triage.lookback_days (e.g. 7 for a first backfill)")
+    sp.add_argument("--max-messages", type=int, help="override triage.max_per_run (e.g. 1000 for a history backfill)")
     sp.add_argument("--force-brief", action="store_true")
     sp.add_argument("--force-digest", action="store_true")
     sp.add_argument("--skip-reports", action="store_true", help="don't send the brief/digest even if due")
