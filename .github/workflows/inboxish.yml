@@ -72,6 +72,46 @@ jobs:
       - name: Install
         run: pip install --quiet .
 
+      # Optional: keep your config as a file in a private repo instead of the
+      # INBOXISH_CONFIG secret. Needs a read-only token for that repo saved as the
+      # CONFIG_REPO_TOKEN secret. Repo and path default to <you>/config-management
+      # and inboxish.yaml; change them with the INBOXISH_CONFIG_REPO and
+      # INBOXISH_CONFIG_PATH variables. If it can't be read or isn't valid, the
+      # run falls back to the INBOXISH_CONFIG secret. Its contents are never logged.
+      - name: Fetch config from private repo
+        env:
+          CONFIG_REPO_TOKEN: ${{ secrets.CONFIG_REPO_TOKEN }}
+          CONFIG_REPO: ${{ vars.INBOXISH_CONFIG_REPO || format('{0}/config-management', github.repository_owner) }}
+          CONFIG_PATH: ${{ vars.INBOXISH_CONFIG_PATH || 'inboxish.yaml' }}
+        run: |
+          if [ -z "$CONFIG_REPO_TOKEN" ]; then
+            echo "No CONFIG_REPO_TOKEN secret; using the INBOXISH_CONFIG secret."; exit 0
+          fi
+          out="$RUNNER_TEMP/inboxish-config.yaml"
+          code=$(curl -sS -o "$out" -w '%{http_code}' \
+            -H "Authorization: Bearer $CONFIG_REPO_TOKEN" \
+            -H "Accept: application/vnd.github.raw" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$CONFIG_REPO/contents/$CONFIG_PATH") || code=000
+          if [ "$code" != "200" ]; then
+            rm -f "$out"
+            echo "::warning::Could not read $CONFIG_PATH from $CONFIG_REPO (HTTP $code); using the INBOXISH_CONFIG secret."
+            exit 0
+          fi
+          check='import sys
+          from inboxish.config import ConfigError, load_config
+          try:
+              load_config()
+          except ConfigError as e:
+              sys.exit(str(e))'
+          if ! INBOXISH_CONFIG= INBOXISH_CONFIG_FILE="$out" python -c "$check"; then
+            rm -f "$out"
+            echo "::warning::$CONFIG_PATH in $CONFIG_REPO has a problem (see above); using the INBOXISH_CONFIG secret this run."
+            exit 0
+          fi
+          echo "INBOXISH_REPO_CONFIG=$out" >> "$GITHUB_ENV"
+          echo "Using config from $CONFIG_REPO/$CONFIG_PATH"
+
       - name: Restore encrypted state
         uses: actions/cache/restore@v4
         with:
@@ -119,7 +159,11 @@ jobs:
           [ -n "$LOOKBACK" ] && args+=(--lookback-days "$LOOKBACK")
           [ -n "$MAX_MESSAGES" ] && args+=(--max-messages "$MAX_MESSAGES")
           [ "$SKIP_CLAUDE" = "true" ] && args+=(--no-llm)
-          if [ -z "$INBOXISH_CONFIG" ] && [ -f inboxish.yaml ]; then export INBOXISH_CONFIG_FILE=inboxish.yaml; fi
+          if [ -n "${INBOXISH_REPO_CONFIG:-}" ]; then
+            unset INBOXISH_CONFIG; export INBOXISH_CONFIG_FILE="$INBOXISH_REPO_CONFIG"
+          elif [ -z "$INBOXISH_CONFIG" ] && [ -f inboxish.yaml ]; then
+            export INBOXISH_CONFIG_FILE=inboxish.yaml
+          fi
           inboxish "${args[@]}"
 
       - name: Encrypt state

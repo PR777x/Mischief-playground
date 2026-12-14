@@ -115,6 +115,22 @@ When you're happy, give the config to GitHub. **Your repo is public**, so don't 
 gh secret set INBOXISH_CONFIG -R pr777x/mischief-playground < config.yaml
 ```
 
+**Or keep it in a private repo you can edit and version** (recommended once you start
+changing it often). The workflow reads it at the start of every run:
+
+1. Create a **private** repo, e.g. `<you>/config-management`, and commit your config
+   there as `inboxish.yaml`.
+2. Make a fine-grained token: **Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens → Generate new token**, with **Only select repositories** set to
+   that private repo and **Repository permissions → Contents: Read-only**.
+3. Save the token in this repo as the secret **`CONFIG_REPO_TOKEN`**.
+4. Only if you used another repo name or path: set the repo variables
+   `INBOXISH_CONFIG_REPO` (`owner/name`) and `INBOXISH_CONFIG_PATH`.
+
+The run's log says `Using config from <repo>/inboxish.yaml`. If the file can't be read
+or has a mistake, the log says why (never showing your settings) and that run uses the
+`INBOXISH_CONFIG` secret, so keep the secret as a fallback.
+
 ## 5. Flip the switch
 
 1. Make sure the branch with inboxish is the repo's default branch (GitHub only runs schedules
