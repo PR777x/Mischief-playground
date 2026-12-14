@@ -20,6 +20,8 @@ Calendar APIs, and typically **$1-5/month** of Claude usage with a hard cap you 
 ## What it does
 
 - **Five labels:** `Inboxish/Needs me`, `FYI`, `Newsletter`, `Receipt`, `Junk-ish`.
+  "Needs me" mail older than 30 days goes to `Historical Action` instead, and each run
+  moves Needs me mail there once it's that old (`triage.needs_me_max_age_days`).
   By default inboxish only labels mail. Auto-archive is opt-in per category, and
   "Needs me" mail is never archived.
 - **Learns from you:** move a message to the right label in Gmail (on your phone too)

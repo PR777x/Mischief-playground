@@ -440,8 +440,27 @@ class Store:
                 "INSERT INTO corrections(message_id,sender,from_category,to_category,source,at) VALUES(?,?,?,?,?,?)",
                 (msg_id, m.sender, m.effective_category.value, to_category.value, source, _iso(utcnow())),
             )
-        self.learn_from_correction(m.sender, to_category, source)
+        if Category.HISTORICAL not in (m.effective_category, to_category):
+            # "Historical Action" is about an email's age, not its sender: nothing to learn.
+            self.learn_from_correction(m.sender, to_category, source)
         return True
+
+    def needs_me_older_than(self, cutoff: datetime, limit: int = 500) -> list[str]:
+        """Ids of "needs me" mail from before ``cutoff`` that was never moved to
+        Historical Action (so mail you moved back to Needs me stays there)."""
+        rows = self.conn.execute(
+            "SELECT id FROM messages WHERE COALESCE(corrected_to, category) = ? AND category != ? AND date < ? "
+            "ORDER BY date DESC LIMIT ?",
+            (Category.NEEDS_ME.value, Category.HISTORICAL.value, _iso(cutoff), limit),
+        )
+        return [r["id"] for r in rows]
+
+    def move_to_historical(self, msg_id: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "UPDATE messages SET category=?, corrected_to=NULL WHERE id=?",
+                (Category.HISTORICAL.value, msg_id),
+            )
 
     def learn_from_correction(self, sender: str, category: Category, source: str = "feedback") -> None:
         """One correction teaches a sender rule. Two or more senders from the

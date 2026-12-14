@@ -16,9 +16,11 @@ from typing import Any
 
 
 class Category(str, Enum):
-    """The five buckets every inbox message ends up in."""
+    """The buckets every inbox message ends up in. HISTORICAL is "needs me"
+    mail that's too old to still be urgent; Claude never picks it."""
 
     NEEDS_ME = "needs_me"
+    HISTORICAL = "historical"
     FYI = "fyi"
     NEWSLETTER = "newsletter"
     RECEIPT = "receipt"
@@ -44,6 +46,8 @@ class Category(str, Enum):
             "promo": "junk",
             "promotions": "junk",
             "spam": "junk",
+            "historical_action": "historical",
+            "old": "historical",
         }
         v = aliases.get(v, v)
         return cls(v)
@@ -51,6 +55,7 @@ class Category(str, Enum):
 
 CATEGORY_TITLES: dict[Category, str] = {
     Category.NEEDS_ME: "Needs me",
+    Category.HISTORICAL: "Historical Action",
     Category.FYI: "FYI",
     Category.NEWSLETTER: "Newsletter",
     Category.RECEIPT: "Receipt",
@@ -60,6 +65,7 @@ CATEGORY_TITLES: dict[Category, str] = {
 # Order used when displaying categories (most important first).
 CATEGORY_ORDER: list[Category] = [
     Category.NEEDS_ME,
+    Category.HISTORICAL,
     Category.FYI,
     Category.RECEIPT,
     Category.NEWSLETTER,

@@ -22,6 +22,7 @@
   --btn-text: #ffffff;
   /* categorical slots (validated adjacent-pair order for the stacked chart) */
   --c-needs_me: #f47230;
+  --c-historical: #a85a3a;
   --c-fyi: #257de0;
   --c-receipt: #00b894;
   --c-newsletter: #f2a600;
@@ -52,6 +53,7 @@
     --btn: #efefef;
     --btn-text: #111111;
     --c-needs_me: #e76624;
+    --c-historical: #c98a6e;
     --c-fyi: #338ced;
     --c-receipt: #00a888;
     --c-newsletter: #d28e05;
@@ -145,6 +147,7 @@ a.card:hover { text-decoration: none; border-color: color-mix(in srgb, var(--c, 
 
 /* category colors */
 .cat-needs_me { --c: var(--c-needs_me); }
+.cat-historical { --c: var(--c-historical); }
 .cat-fyi { --c: var(--c-fyi); }
 .cat-receipt { --c: var(--c-receipt); }
 .cat-newsletter { --c: var(--c-newsletter); }

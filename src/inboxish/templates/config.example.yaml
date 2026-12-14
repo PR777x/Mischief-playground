@@ -19,6 +19,7 @@ labels:
 triage:
   lookback_days: 2          # how far back each run looks for new inbox mail
   max_per_run: 100
+  needs_me_max_age_days: 30 # older "Needs me" mail gets "Historical Action" instead (0 = off)
   # Auto-archive per category. Start with everything false, watch the labels
   # for a week, then turn on the ones you trust. Archived mail stays in
   # "All Mail" and keeps its label; nothing is ever deleted.

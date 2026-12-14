@@ -364,3 +364,58 @@ def test_backfill_stops_starting_batches_after_time_limit(config, store, mail, m
     monkeypatch.setattr(pl.time, "monotonic", lambda: next(clock))
     stats = Pipeline(config, store, mail, None, now=NOW).run_triage()
     assert stats.processed == 4  # one batch, then the 60-minute limit
+
+
+# ------------------------------------------------------------ historical action
+HIST = "Inboxish/Historical Action"
+NEEDS = "Inboxish/Needs me"
+
+
+def _vip_cfg(**triage):
+    from inboxish.config import Config
+
+    return Config.model_validate({"timezone": "America/New_York", "vip_senders": ["boss@work.example"], "triage": triage})
+
+
+def test_old_needs_me_mail_gets_historical_action(store, mail):
+    from inboxish.pipeline import Pipeline
+
+    cfg = _vip_cfg(lookback_days=60)
+    new = mail.add(make_email(sender="boss@work.example", subject="Can you call me?", hours_ago=24 * 3))
+    old = mail.add(make_email(sender="boss@work.example", subject="Can you call me?", hours_ago=24 * 45))
+    Pipeline(cfg, store, mail, None, now=NOW).run_triage()
+    assert NEEDS in mail.messages[new.id].labels and HIST not in mail.messages[new.id].labels
+    assert HIST in mail.messages[old.id].labels and NEEDS not in mail.messages[old.id].labels
+    assert store.get_message(old.id).effective_category == Category.HISTORICAL
+    assert "INBOX" in mail.messages[old.id].labels  # never archived
+
+
+def test_needs_me_mail_moves_to_historical_once_it_is_old(store, mail):
+    from datetime import timedelta
+
+    from inboxish.pipeline import Pipeline
+
+    cfg = _vip_cfg(lookback_days=60)
+    e = mail.add(make_email(sender="boss@work.example", subject="Can you call me?", hours_ago=24 * 20))
+    Pipeline(cfg, store, mail, None, now=NOW).run_triage()
+    assert NEEDS in mail.messages[e.id].labels
+    later = NOW + timedelta(days=15)  # now 35 days old
+    Pipeline(cfg, store, mail, None, now=later).run_triage()
+    assert HIST in mail.messages[e.id].labels and NEEDS not in mail.messages[e.id].labels
+    assert store.learned_rules() == {}  # age is not a lesson about the sender
+    # you put it back in Needs me: that sticks, and nothing is learned from it either
+    mail.modify(e.id, add=[NEEDS], remove=[HIST])
+    Pipeline(cfg, store, mail, None, now=later).run_triage()
+    Pipeline(cfg, store, mail, None, now=later + timedelta(days=1)).run_triage()
+    assert NEEDS in mail.messages[e.id].labels and HIST not in mail.messages[e.id].labels
+    assert store.get_message(e.id).effective_category == Category.NEEDS_ME
+    assert store.learned_rules() == {}
+
+
+def test_historical_can_be_turned_off(store, mail):
+    from inboxish.pipeline import Pipeline
+
+    cfg = _vip_cfg(needs_me_max_age_days=0, lookback_days=60)
+    old = mail.add(make_email(sender="boss@work.example", subject="Can you call me?", hours_ago=24 * 45))
+    Pipeline(cfg, store, mail, None, now=NOW).run_triage()
+    assert NEEDS in mail.messages[old.id].labels

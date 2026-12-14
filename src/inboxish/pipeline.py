@@ -64,6 +64,7 @@ class Pipeline:
                 self.mail.ensure_labels(self.config.all_labels)
                 self._color_labels()
             stats.corrections_learned = self.learn_from_feedback()
+            self._age_needs_me(stats)
             newly_muted = self._update_mutes()
             sync_keeps(self.mail, self.store, self.config, dry_run=self.dry_run)
             # Work in batches (fetch, sort, label), so a big backfill saves its
@@ -124,6 +125,34 @@ class Pipeline:
         except Exception as e:  # colors are cosmetic; never fail a run over them
             log.warning("could not color labels: %s", type(e).__name__)
 
+    # ----------------------------------------------------------- historical
+    def _too_old(self, when: datetime) -> bool:
+        days = self.config.triage.needs_me_max_age_days
+        return bool(days) and when < self._now() - timedelta(days=days)
+
+    def _age_needs_me(self, stats: RunStats) -> int:
+        """Move "Needs me" mail that has grown too old to "Historical Action"."""
+        days = self.config.triage.needs_me_max_age_days
+        if not days or self.dry_run:
+            return 0
+        old = self.config.label_for(Category.NEEDS_ME)
+        new = self.config.label_for(Category.HISTORICAL)
+        moved = 0
+        for mid in self.store.needs_me_older_than(self._now() - timedelta(days=days)):
+            try:
+                self.mail.modify(mid, add=[new], remove=[old])
+            except Exception as e:
+                if str(getattr(getattr(e, "resp", None), "status", "")) != "404":
+                    stats.errors += 1
+                    log.warning("could not move a message to Historical Action: %s", type(e).__name__)
+                    continue
+                # deleted in Gmail: just stop tracking it as Needs me
+            self.store.move_to_historical(mid)
+            moved += 1
+        if moved:
+            log.info("moved %d old Needs me message(s) to Historical Action", moved)
+        return moved
+
     # ----------------------------------------------------------------- mute
     def _update_mutes(self) -> set[str]:
         """Pick up senders you muted with the Mute label. Returns the newly muted ones."""
@@ -154,8 +183,13 @@ class Pipeline:
         window = self.config.triage.feedback_window_days
         seen: dict[str, set[Category]] = {}
         for cat in Category:
+            # Mail you move back from Historical Action to Needs me is old by
+            # definition, so the Needs me label is read further back.
+            days = window
+            if cat == Category.NEEDS_ME and self.config.triage.needs_me_max_age_days:
+                days = max(window, 3650)
             try:
-                ids = self.mail.list_ids_with_label(self.config.label_for(cat), window)
+                ids = self.mail.list_ids_with_label(self.config.label_for(cat), days)
             except Exception as e:
                 log.warning("could not read label %s for feedback: %s", cat.value, type(e).__name__)
                 continue
@@ -295,6 +329,9 @@ class Pipeline:
                 final[e.id] = c
             if final[e.id].package is None and final[e.id].category in (Category.RECEIPT, Category.FYI, Category.NEEDS_ME):
                 final[e.id].package = extract_package(e)
+            if final[e.id].category == Category.NEEDS_ME and self._too_old(e.date):
+                final[e.id].category = Category.HISTORICAL
+                final[e.id].reason = (final[e.id].reason + "; " if final[e.id].reason else "") + "too old to need you now"
             # Claude's tags (if it read this email) plus keyword/sender matches.
             final[e.id].tags = merge_tags(self.config, keyword_tags(e, final[e.id], self.config), final[e.id].tags)
         return final
@@ -305,7 +342,7 @@ class Pipeline:
         label = cfg.label_for(cls.category)
         muted = email.sender in self._muted
         archive = muted or (
-            (cfg.triage.should_archive(cls.category) or (cls.category != Category.NEEDS_ME and cfg.archive_tag(cls.tags)))
+            (cfg.triage.should_archive(cls.category) or (cls.category not in (Category.NEEDS_ME, Category.HISTORICAL) and cfg.archive_tag(cls.tags)))
             and cls.confidence >= cfg.triage.min_confidence_to_archive
             and cls.source not in ("fallback",)
             and not cls.needs_reply

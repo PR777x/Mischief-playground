@@ -55,6 +55,7 @@ GMAIL_LABEL_COLORS = frozenset(
 # so the category still stands out in a message list.
 DEFAULT_LABEL_COLORS: dict[str, tuple[str, str]] = {
     "needs me": ("#fb4c2f", "#ffffff"),
+    "historical action": ("#cc3a21", "#ffffff"),
     "fyi": ("#4a86e8", "#ffffff"),
     "newsletter": ("#fad165", "#000000"),
     "receipt": ("#16a766", "#ffffff"),
@@ -126,6 +127,10 @@ class TriageConfig(BaseModel):
     # Stop starting new batches after this long, so a big backfill ends (and
     # saves its progress) before GitHub's time limit. The next run continues.
     max_run_minutes: int = Field(default=60, ge=1)
+    # "Needs me" mail older than this many days gets "Historical Action"
+    # instead, and each run moves Needs me mail that has grown this old there
+    # too. 0 = off.
+    needs_me_max_age_days: int = Field(default=30, ge=0)
     # Archiving is OFF for every category until you turn it on.
     archive: dict[str, bool] = Field(
         default_factory=lambda: {"newsletter": False, "receipt": False, "junk": False}
@@ -143,8 +148,8 @@ class TriageConfig(BaseModel):
         out = {}
         for k, enabled in v.items():
             cat = Category.parse(k)
-            if cat in (Category.NEEDS_ME,) and enabled:
-                raise ValueError("Refusing to auto-archive 'needs_me' mail.")
+            if cat in (Category.NEEDS_ME, Category.HISTORICAL) and enabled:
+                raise ValueError("Refusing to auto-archive 'needs_me' or 'historical' mail.")
             out[cat.value] = bool(enabled)
         return out
 
