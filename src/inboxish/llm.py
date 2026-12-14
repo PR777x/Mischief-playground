@@ -330,29 +330,34 @@ class FakeLLM:
         self.classify_calls.append([e.id for e in emails])
         self.usage.add(Usage(1, 900 * len(emails), 120 * len(emails), self.cost_per_call))
         out = {}
+        import re
+
+        action = re.compile(r"\b(urgent|asap|by (?:monday|tuesday|wednesday|thursday|friday|tomorrow)|deadline|approve|sign\b(?!-in)|can you|could you|are you free)\b")
         for e in emails:
             text = f"{e.subject} {e.body_text}".lower()
             hint = hints.get(e.id)
-            needs_reply = "?" in text or "can you" in text or "please" in text
-            if any(w in text for w in ("urgent", "asap", "by friday", "deadline", "approve", "sign", "can you", "could you")):
+            automated = hint is not None and hint.source.startswith(("heuristic:", "learned", "rule:")) and hint.category != Category.NEEDS_ME
+            if action.search(text) and not automated:
                 cat = Category.NEEDS_ME
             elif hint is not None and hint.category != Category.FYI:
                 cat = hint.category
             else:
                 cat = Category.FYI
-                needs_reply = False
+            needs_reply = cat == Category.NEEDS_ME and bool(re.search(r"\?|\bplease\b|\bcan you\b|\bcould you\b", text))
             deadlines = []
             if "by friday" in text:
                 days_ahead = (4 - today.weekday()) % 7
                 due = today.date().fromordinal(today.date().toordinal() + days_ahead)
-                deadlines.append(Deadline("Reply/act requested by Friday", due.isoformat()))
+                deadlines.append(Deadline("Sign/review requested by Friday", due.isoformat()))
+            first = re.split(r"(?<=[.!?])\s", (e.body_text or e.snippet).strip(), maxsplit=1)[0]
+            who = (e.sender_name or e.sender).split()[0]
             out[e.id] = Classification(
                 category=cat,
                 confidence=0.9,
                 source="llm",
                 reason="fake model",
-                needs_reply=needs_reply and cat == Category.NEEDS_ME,
-                summary=f"{e.sender_name or e.sender}: {e.subject}"[:140],
+                needs_reply=needs_reply,
+                summary=f"{who}: {first}"[:160],
                 deadlines=deadlines,
                 package=hint.package if hint else None,
             )

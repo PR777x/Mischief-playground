@@ -45,18 +45,18 @@ def _providers(args, config: Config):
 def _llm(config: Config, disabled: bool):
     if disabled or not config.llm.enabled:
         return None
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        # The SDK can also use an `ant auth login` profile; try it, fall back to rules.
-        try:
-            from .llm import ClaudeLLM
+    has_key = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    if not has_key and os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+        log.warning("ANTHROPIC_API_KEY secret not set; running with rules only (free).")
+        return None
+    try:
+        # Locally, the SDK can also use an `ant auth login` profile.
+        from .llm import ClaudeLLM
 
-            return ClaudeLLM(config)
-        except Exception:
-            log.warning("No Claude credentials found; running with rules only.")
-            return None
-    from .llm import ClaudeLLM
-
-    return ClaudeLLM(config)
+        return ClaudeLLM(config)
+    except Exception as e:
+        log.warning("Claude unavailable (%s); running with rules only.", type(e).__name__)
+        return None
 
 
 # ---------------------------------------------------------------------------

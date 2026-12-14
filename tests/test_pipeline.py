@@ -1,0 +1,254 @@
+from conftest import ME, NEWSLETTER_HEADERS, NOW, make_email
+
+from inboxish.config import Config
+from inboxish.llm import FakeLLM
+from inboxish.models import Category, Classification, RunStats
+from inboxish.pipeline import Pipeline, apply_correction
+
+
+def labels(mail, mid):
+    return mail.messages[mid].labels
+
+
+def seed(mail):
+    a = mail.add(make_email(sender="boss@corp.example", subject="Can you approve the budget?", body="Can you approve by Friday?"))
+    n = mail.add(make_email(sender="news@weekly.example", subject="This week", headers=NEWSLETTER_HEADERS))
+    r = mail.add(make_email(sender="orders@shop.example", subject="Your order has shipped",
+                            body="Shipped via UPS 1Z999AA10123456784", headers={"auto-submitted": "auto-generated"}))
+    j = mail.add(make_email(sender="deals@store.example", subject="Flash sale 50% off", headers=NEWSLETTER_HEADERS))
+    return a, n, r, j
+
+
+def test_labels_everything_and_is_idempotent(config, store, mail):
+    a, n, r, j = seed(mail)
+    p = Pipeline(config, store, mail, FakeLLM(config), now=NOW)
+    stats = p.run_triage()
+    assert stats.processed == 4 and stats.errors == 0
+    assert config.label_for(Category.NEEDS_ME) in labels(mail, a.id)
+    assert config.label_for(Category.NEWSLETTER) in labels(mail, n.id)
+    assert config.label_for(Category.RECEIPT) in labels(mail, r.id)
+    assert config.label_for(Category.JUNK) in labels(mail, j.id)
+    # Nothing archived by default
+    assert all("INBOX" in m.labels for m in mail.messages.values() if m.id in {a.id, n.id, r.id, j.id})
+    # Second run: nothing new
+    stats2 = Pipeline(config, store, mail, FakeLLM(config), now=NOW).run_triage()
+    assert stats2.processed == 0
+
+
+def test_dry_run_changes_nothing_in_gmail(config, store, mail):
+    seed(mail)
+    before = {k: list(v.labels) for k, v in mail.messages.items()}
+    stats = Pipeline(config, store, mail, FakeLLM(config), dry_run=True, now=NOW).run_triage()
+    assert stats.processed == 4
+    assert {k: v.labels for k, v in mail.messages.items()} == before
+    assert mail.modifications == [] and mail.drafts == []
+
+
+def test_archives_only_enabled_confident_categories(store, mail):
+    cfg = Config.model_validate({"triage": {"archive": {"junk": True, "newsletter": False}}})
+    a, n, r, j = seed(mail)
+    Pipeline(cfg, store, mail, None, now=NOW).run_triage()
+    assert "INBOX" not in labels(mail, j.id)
+    assert "INBOX" in labels(mail, n.id)
+    assert "INBOX" in labels(mail, a.id)
+    assert store.get_message(j.id).archived
+
+
+def test_mark_read_on_archive(store, mail):
+    cfg = Config.model_validate({"triage": {"archive": {"junk": True}, "mark_read_on_archive": True}})
+    *_, j = seed(mail)
+    Pipeline(cfg, store, mail, None, now=NOW).run_triage()
+    assert "UNREAD" not in labels(mail, j.id)
+
+
+def test_low_confidence_is_never_archived(store, mail):
+    cfg = Config.model_validate({"triage": {"archive": {"newsletter": True}, "min_confidence_to_archive": 0.95}})
+    _, n, _, _ = seed(mail)
+    Pipeline(cfg, store, mail, None, now=NOW).run_triage()
+    assert "INBOX" in labels(mail, n.id)  # heuristic confidence 0.86 < 0.95
+
+
+def test_llm_only_sees_unsure_or_needs_me(config, store, mail):
+    cfg = Config.model_validate({"rules": [{"name": "shop", "from": "orders@shop.example", "category": "receipt"}]})
+    a, n, r, j = seed(mail)
+    llm = FakeLLM(cfg)
+    Pipeline(cfg, store, mail, llm, now=NOW).run_triage()
+    sent = {i for batch in llm.classify_calls for i in batch}
+    assert r.id not in sent  # matched a 0.99 config rule
+    assert a.id in sent  # needs_me always gets a summary
+
+
+def test_authoritative_rule_keeps_category_but_takes_llm_summary(store, mail):
+    cfg = Config.model_validate({"vip_senders": ["boss@corp.example"]})
+    a = mail.add(make_email(sender="boss@corp.example", subject="FYI", body="Nothing to do."))
+
+    class Opinionated(FakeLLM):
+        def classify(self, emails, hints, today):
+            out = super().classify(emails, hints, today)
+            for c in out.values():
+                c.category = Category.JUNK
+                c.summary = "boss summary"
+            return out
+
+    Pipeline(cfg, store, mail, Opinionated(cfg), now=NOW).run_triage()
+    m = store.get_message(a.id)
+    assert m.category == Category.NEEDS_ME
+    assert m.summary == "boss summary"
+    assert m.source == "rule:vip+llm"
+
+
+def test_budget_exhausted_means_rules_only(store, mail):
+    cfg = Config.model_validate({"llm": {"monthly_budget_usd": 1.0}})
+    rid = store.start_run("triage")
+    s = RunStats()
+    s.cost_usd = 1.5
+    store.finish_run(rid, s)
+    seed(mail)
+    llm = FakeLLM(cfg)
+    stats = Pipeline(cfg, store, mail, llm, now=NOW).run_triage()
+    assert llm.classify_calls == [] and llm.draft_calls == []
+    assert stats.processed == 4
+
+
+def test_llm_failure_falls_back_to_rules(config, store, mail):
+    seed(mail)
+
+    class Broken(FakeLLM):
+        def classify(self, *a, **k):
+            raise RuntimeError("boom")
+
+    stats = Pipeline(config, store, mail, Broken(config), now=NOW).run_triage()
+    assert stats.processed == 4 and stats.errors == 1
+
+
+def test_package_extracted_without_llm(config, store, mail):
+    _, _, r, _ = seed(mail)
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    pkg = store.get_message(r.id).package
+    assert pkg and pkg.carrier == "UPS" and pkg.tracking_number == "1Z999AA10123456784"
+
+
+def test_feedback_learns_from_gmail_label_move(config, store, mail):
+    n1 = mail.add(make_email(sender="news@weekly.example", subject="Issue 1", headers=NEWSLETTER_HEADERS))
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    # User moves it from Newsletter to Junk-ish in Gmail
+    mail.modify(n1.id, add=[config.label_for(Category.JUNK)], remove=[config.label_for(Category.NEWSLETTER)])
+    n2 = mail.add(make_email(sender="news@weekly.example", subject="Issue 2", headers=NEWSLETTER_HEADERS))
+    stats = Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert stats.corrections_learned == 1
+    assert store.get_message(n1.id).effective_category == Category.JUNK
+    assert store.learned_rules()["sender:news@weekly.example"] == Category.JUNK
+    m2 = store.get_message(n2.id)
+    assert m2.category == Category.JUNK and m2.source == "learned"
+    # Running again doesn't double count
+    assert Pipeline(config, store, mail, None, now=NOW).run_triage().corrections_learned == 0
+
+
+def test_feedback_tidies_when_user_adds_label_without_removing_ours(config, store, mail):
+    n1 = mail.add(make_email(sender="news@weekly.example", headers=NEWSLETTER_HEADERS))
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    mail.modify(n1.id, add=[config.label_for(Category.FYI)])
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert config.label_for(Category.NEWSLETTER) not in labels(mail, n1.id)
+    assert config.label_for(Category.FYI) in labels(mail, n1.id)
+
+
+def test_feedback_ignores_ambiguous_multi_label(config, store, mail):
+    n1 = mail.add(make_email(sender="news@weekly.example", headers=NEWSLETTER_HEADERS))
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    mail.modify(n1.id, add=[config.label_for(Category.FYI), config.label_for(Category.JUNK)])
+    assert Pipeline(config, store, mail, None, now=NOW).run_triage().corrections_learned == 0
+
+
+def test_domain_rule_after_two_senders(config, store, mail):
+    for i in range(2):
+        m = mail.add(make_email(sender=f"person{i}@vendor.example", subject="hi", body="hello"))
+        Pipeline(config, store, mail, None, now=NOW).run_triage()
+        cur = store.get_message(m.id).effective_category
+        mail.modify(m.id, add=[config.label_for(Category.JUNK)], remove=[config.label_for(cur)])
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert store.learned_rules().get("domain:vendor.example") == Category.JUNK
+
+
+def test_no_domain_rule_for_freemail(config, store):
+    store.learn_from_correction("a@gmail.com", Category.JUNK)
+    store.learn_from_correction("b@gmail.com", Category.JUNK)
+    assert "domain:gmail.com" not in store.learned_rules()
+
+
+def test_already_labeled_messages_are_remembered_not_redone(config, store, mail):
+    mail.ensure_labels(config.all_labels)
+    e = mail.add(make_email(labels=["UNREAD", config.label_for(Category.FYI)]))
+    stats = Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert stats.processed == 0 and stats.skipped == 1
+    assert store.get_message(e.id).source == "existing-label"
+
+
+def test_own_brief_is_skipped(config, store, mail):
+    mail.ensure_labels(config.all_labels)
+    mail.add(make_email(sender=ME, subject="Your inbox brief", labels=[config.brief_label]))
+    assert Pipeline(config, store, mail, None, now=NOW).run_triage().processed == 0
+
+
+def test_fetch_error_does_not_stop_run(config, store, mail):
+    a, n, r, j = seed(mail)
+    mail.fail_on = {n.id}
+    stats = Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert stats.processed == 3 and stats.errors == 1
+
+
+def test_drafts_created_for_needs_reply_only_and_capped(store, mail):
+    cfg = Config.model_validate({"drafts": {"max_per_run": 2}})
+    for i in range(3):
+        mail.add(make_email(sender=f"p{i}@corp.example", subject=f"Question {i}", body="Can you send the report?", hours_ago=i))
+    mail.add(make_email(sender="news@weekly.example", headers=NEWSLETTER_HEADERS))
+    llm = FakeLLM(cfg)
+    stats = Pipeline(cfg, store, mail, llm, now=NOW).run_triage()
+    assert stats.drafted == 2 and len(mail.drafts) == 2
+    for d in mail.drafts:
+        assert cfg.drafted_label in labels(mail, d.message_id)
+        assert store.get_message(d.message_id).drafted
+    assert len(store.drafts()) == 2
+
+
+def test_no_draft_if_already_replied(config, store, mail):
+    q = mail.add(make_email(sender="p@corp.example", subject="Q", body="Can you help?", hours_ago=3, thread_id="tq"))
+    mail.add(make_email(sender=ME, subject="Re: Q", body="Sure", hours_ago=1, thread_id="tq", labels=["SENT"]))
+    Pipeline(config, store, mail, FakeLLM(config), now=NOW).run_triage()
+    assert not any(d.message_id == q.id for d in mail.drafts)
+
+
+def test_drafts_disabled(store, mail):
+    cfg = Config.model_validate({"drafts": {"enabled": False}})
+    mail.add(make_email(sender="p@corp.example", body="Can you help?"))
+    assert Pipeline(cfg, store, mail, FakeLLM(cfg), now=NOW).run_triage().drafted == 0
+
+
+def test_run_is_recorded_with_spend(config, store, mail):
+    seed(mail)
+    Pipeline(config, store, mail, FakeLLM(config, cost_per_call=0.01), now=NOW).run_triage()
+    run = store.runs()[0]
+    assert run["kind"] == "triage" and run["processed"] == 4 and run["cost_usd"] > 0
+    assert store.spend_this_month(NOW) > 0
+
+
+def test_apply_correction_relabels_gmail(config, store, mail):
+    _, n, _, _ = seed(mail)
+    Pipeline(config, store, mail, None, now=NOW).run_triage()
+    assert apply_correction(config, store, mail, n.id, Category.FYI)
+    assert config.label_for(Category.FYI) in labels(mail, n.id)
+    assert config.label_for(Category.NEWSLETTER) not in labels(mail, n.id)
+    assert not apply_correction(config, store, mail, n.id, Category.FYI)  # no-op
+    assert not apply_correction(config, store, mail, "missing", Category.FYI)
+
+
+def test_classification_json_roundtrip(store):
+    from inboxish.models import Deadline, PackageInfo
+
+    e = make_email()
+    c = Classification(Category.RECEIPT, 0.8, "llm", deadlines=[Deadline("pay", "2026-12-20")],
+                       package=PackageInfo("UPS", "1Z", "shipped", "2026-12-16"))
+    store.save_decision(e, c)
+    m = store.get_message(e.id)
+    assert m.deadlines[0].due_date().isoformat() == "2026-12-20"
+    assert m.package.carrier == "UPS" and not m.package.is_delivered()

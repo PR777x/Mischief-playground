@@ -102,7 +102,8 @@ def build_demo_mailbox(now: datetime | None = None, seed: int = 7) -> FakeMailPr
     for day in range(14):
         for name, addr, subjects in NEWSLETTERS:
             if rnd.random() < 0.45:
-                add(name, addr, rnd.choice(subjects), f"This week in {name}: " + rnd.choice(subjects) + ". Read more inside.",
+                subj = rnd.choice(subjects)
+                add(name, addr, subj, f"This week in {name}: {subj.lower()}. Plus links we loved and a reader question.",
                     day * 24 + rnd.uniform(0, 20), headers=_unsub(addr.split("@")[1]), unread=rnd.random() < 0.7)
         for name, addr, subjects in PROMOS:
             if rnd.random() < 0.5:

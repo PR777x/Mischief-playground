@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .models import Category
 
@@ -164,6 +164,13 @@ class PrivacyConfig(BaseModel):
         return os.environ.get("GITHUB_ACTIONS", "").lower() != "true"
 
 
+def _drop_nones(value):
+    """YAML turns `key:` followed only by comments into None; treat that as 'use the default'."""
+    if isinstance(value, dict):
+        return {k: _drop_nones(v) for k, v in value.items() if v is not None}
+    return value
+
+
 class Config(BaseModel):
     timezone: str = "UTC"
     labels: LabelsConfig = Field(default_factory=LabelsConfig)
@@ -176,6 +183,22 @@ class Config(BaseModel):
     digest: DigestConfig = Field(default_factory=DigestConfig)
     unsubscribe: UnsubscribeConfig = Field(default_factory=UnsubscribeConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _defaults_for_empty_keys(cls, data):
+        return _drop_nones(data)
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_tz(cls, v: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError) as e:
+            raise ValueError(f"unknown timezone {v!r} (use an IANA name like 'America/New_York')") from e
+        return v
 
     # ---- label helpers -------------------------------------------------
     def label_for(self, category: Category) -> str:
