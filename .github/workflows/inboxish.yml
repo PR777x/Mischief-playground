@@ -78,7 +78,12 @@ jobs:
             echo "::error::Missing secret INBOXISH_STATE_KEY (create one with: inboxish state keygen)"; exit 1
           fi
           if [ -f "$STATE_DIR/inboxish.db.enc" ]; then
-            inboxish state decrypt "$STATE_DIR/inboxish.db.enc" "$STATE_DIR/inboxish.db"
+            if ! inboxish state decrypt "$STATE_DIR/inboxish.db.enc" "$STATE_DIR/inboxish.db"; then
+              # Most likely INBOXISH_STATE_KEY was replaced. Start over rather than fail every
+              # run: labels in Gmail are untouched; learned rules and run history restart.
+              echo "::warning::Saved state could not be decrypted with the current INBOXISH_STATE_KEY (was the key changed?). Starting fresh."
+              rm -f "$STATE_DIR/inboxish.db.enc" "$STATE_DIR/inboxish.db"
+            fi
           else
             echo "No previous state found; starting fresh."
           fi
