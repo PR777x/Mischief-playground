@@ -70,5 +70,5 @@ def execute_with_retry(
             if not (limited or status in RETRYABLE_STATUSES) or attempt >= tries:
                 raise
             delay = base_delay * (2 ** (attempt - 1)) * (2 if limited else 1)
-            log.warning("Google API returned HTTP %s; retrying in %.1fs (attempt %d/%d)", status, delay, attempt, max_tries)
+            log.warning("Google API returned HTTP %s; retrying in %.1fs (attempt %d/%d)", status, delay, attempt, tries)
             sleep(delay)
