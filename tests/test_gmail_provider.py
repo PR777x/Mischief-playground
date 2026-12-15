@@ -541,3 +541,12 @@ def test_describe_error_shows_status_and_reason_only() -> None:
     e = HttpError(Resp(), json.dumps(body).encode())
     assert describe_error(e) == "HttpError 400 invalidArgument"
     assert describe_error(ValueError("x")) == "ValueError"
+
+
+def test_list_ids_with_label_window_and_inbox_only() -> None:
+    p, svc, _ = make_provider()
+    svc.add_user_label("Newsletter", "L9")
+    p.list_ids_with_label("Newsletter", newer_than_days=10, older_than_days=3, inbox_only=True)
+    call = svc.calls_to("messages.list")[-1]
+    assert call["labelIds"] == ["L9", "INBOX"]
+    assert "newer_than:10d" in call["q"] and "older_than:3d" in call["q"]

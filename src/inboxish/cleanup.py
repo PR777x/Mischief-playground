@@ -212,3 +212,41 @@ def unkeep_sender(mail: MailProvider, store: Store, config: Config, sender: str)
             log.warning("could not un-keep a message: %s", type(e).__name__)
     store.remove_keep(addr)
     return len(marked)
+
+
+WEEKLY_ARCHIVE_LIMIT = 2000  # per label per week; the rest waits a week
+
+
+def weekly_archive(mail: MailProvider, config: Config, dry_run: bool = False) -> int:
+    """Archive mail with the chosen labels that arrived in the configured window
+    (3 to 10 days ago by default). It stays under its label. Mail labeled Needs
+    me or Historical Action, or starred, stays in the Inbox. Returns how many
+    were archived (or would be, in a dry run)."""
+    from .models import Category
+
+    wa = config.weekly_archive
+    protected = {config.label_for(Category.NEEDS_ME), config.label_for(Category.HISTORICAL), "STARRED"}
+    archived = unknown = 0
+    seen: set[str] = set()
+    for name in wa.labels:
+        label = config.label_by_name(name)
+        if label is None or label in protected:
+            unknown += 1
+            continue
+        ids = mail.list_ids_with_label(
+            label, newer_than_days=wa.newer_than_days, max_results=WEEKLY_ARCHIVE_LIMIT,
+            older_than_days=wa.older_than_days, inbox_only=True,
+        )
+        ids = [i for i in ids if i not in seen]
+        seen.update(ids)
+        current = mail.get_labels(ids) if ids else {}
+        for mid in ids:
+            if protected & set(current.get(mid, [])):
+                continue
+            if not dry_run:
+                mail.modify(mid, remove=["INBOX"])
+            archived += 1
+    if unknown:
+        log.warning("weekly archive: %d label name(s) in the config don't match a category or tag", unknown)
+    log.info("weekly archive: %s %d email(s)", "would archive" if dry_run else "archived", archived)
+    return archived

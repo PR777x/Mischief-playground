@@ -69,11 +69,16 @@ class FakeMailProvider:
         return [e.id for e in msgs[:max_results]]
 
     def list_ids_with_label(
-        self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500
+        self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500,
+        *, older_than_days: int = 0, inbox_only: bool = False,
     ) -> list[str]:
         out = []
         for e in sorted(self._live(), key=lambda e: e.date, reverse=True):
             if label not in e.labels or not self._within(e, newer_than_days):
+                continue
+            if older_than_days and self._within(e, older_than_days):
+                continue
+            if inbox_only and "INBOX" not in e.labels:
                 continue
             if unread is True and "UNREAD" not in e.labels:
                 continue

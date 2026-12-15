@@ -96,6 +96,17 @@ digest:
   day: sunday
   time: "09:00"
 
+# Once a week, archive mail with these labels that arrived 3 to 10 days ago, so
+# it stays in your Inbox for a few days first. It's still under its label;
+# nothing is deleted. Needs me, Historical Action and starred mail always stay.
+weekly_archive:
+  enabled: false
+  day: sunday
+  time: "09:00"
+  labels: [Newsletter, Receipt, Deliveries]   # category or tag names
+  older_than_days: 3
+  newer_than_days: 10
+
 unsubscribe:
   min_messages: 3           # suggest senders with at least this many emails...
   window_days: 45           # ...in this many days

@@ -430,18 +430,22 @@ class GmailProvider:
         return self._list_ids(max_results, q=query)
 
     def list_ids_with_label(
-        self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500
+        self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500,
+        *, older_than_days: int = 0, inbox_only: bool = False,
     ) -> list[str]:
         lid = self._label_id(label)
         if lid is None:
             log.debug("label %r does not exist; nothing to list", label)
             return []
         q = f"newer_than:{int(newer_than_days)}d"
+        if older_than_days:
+            q += f" older_than:{int(older_than_days)}d"
         if unread is True:
             q += " is:unread"
         elif unread is False:
             q += " -is:unread"
-        return self._list_ids(max_results, labelIds=[lid], q=q)
+        label_ids = [lid, "INBOX"] if inbox_only else [lid]
+        return self._list_ids(max_results, labelIds=label_ids, q=q)
 
     # ---- reading ------------------------------------------------------------
     def _parse(self, msg: dict[str, Any]) -> Email:

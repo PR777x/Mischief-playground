@@ -413,6 +413,30 @@ class DigestConfig(BaseModel):
         return s  # let Literal produce the error
 
 
+class WeeklyArchiveConfig(BaseModel):
+    """Once a week, archive (take out of the Inbox) mail with these labels that
+    arrived between ``older_than_days`` and ``newer_than_days`` ago. It stays
+    under its label; nothing is deleted. Needs me, Historical Action and
+    starred mail are never archived."""
+
+    enabled: bool = False
+    day: Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] = "sunday"
+    time: str = "09:00"
+    # Category or tag names, without the prefix ("Newsletter", "Deliveries").
+    labels: list[str] = Field(default_factory=list)
+    older_than_days: int = Field(default=3, ge=1)
+    newer_than_days: int = Field(default=10, ge=2)
+
+    _time = field_validator("time", mode="before")(lambda cls, v: normalize_time(v))
+    _day = field_validator("day", mode="before")(lambda cls, v: DigestConfig._day(v))
+
+    @model_validator(mode="after")
+    def _window(self):
+        if self.newer_than_days <= self.older_than_days:
+            raise ValueError("weekly_archive.newer_than_days must be larger than older_than_days")
+        return self
+
+
 class UnsubscribeConfig(BaseModel):
     min_messages: int = 3
     window_days: int = 45
@@ -480,6 +504,7 @@ class Config(BaseModel):
     brief: BriefConfig = Field(default_factory=BriefConfig)
     drafts: DraftsConfig = Field(default_factory=DraftsConfig)
     digest: DigestConfig = Field(default_factory=DigestConfig)
+    weekly_archive: WeeklyArchiveConfig = Field(default_factory=WeeklyArchiveConfig)
     unsubscribe: UnsubscribeConfig = Field(default_factory=UnsubscribeConfig)
     mute: MuteConfig = Field(default_factory=MuteConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
@@ -578,6 +603,16 @@ class Config(BaseModel):
         """(old name, new name) for each label, after ``labels.prefix`` changed."""
         old = LabelsConfig(prefix=old_prefix)
         return [(old.full(n), self.labels.full(n)) for n in self.short_label_names if old.full(n) != self.labels.full(n)]
+
+    def label_by_name(self, name: str) -> str | None:
+        """Full Gmail label for a category or tag name ("Newsletter" ->
+        "Inboxish/Newsletter"), or None if there's no such label."""
+        want = " ".join(name.split()).lower()
+        for cat in Category:
+            if cat.title.lower() == want:
+                return self.label_for(cat)
+        tag = self.tag_named(want)
+        return self.tag_label(tag.name) if tag else None
 
     def archive_tag(self, tags: list[str]) -> bool:
         wanted = {" ".join(n.split()).lower() for n in self.triage.archive_tags}

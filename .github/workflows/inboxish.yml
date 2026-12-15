@@ -32,6 +32,10 @@ on:
         description: "Send the weekly digest now"
         type: boolean
         default: false
+      archive_now:
+        description: "Run the weekly archive now"
+        type: boolean
+        default: false
       lookback_days:
         description: "Look back this many days (e.g. 365 for a history backfill; blank = config)"
         type: string
@@ -150,6 +154,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE_BRIEF: ${{ inputs.force_brief }}
           FORCE_DIGEST: ${{ inputs.force_digest }}
+          ARCHIVE_NOW: ${{ inputs.archive_now }}
           LOOKBACK: ${{ inputs.lookback_days }}
           MAX_MESSAGES: ${{ inputs.max_messages }}
           SKIP_CLAUDE: ${{ inputs.skip_claude }}
@@ -158,6 +163,7 @@ jobs:
           [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
           [ "$FORCE_BRIEF" = "true" ] && args+=(--force-brief)
           [ "$FORCE_DIGEST" = "true" ] && args+=(--force-digest)
+          [ "$ARCHIVE_NOW" = "true" ] && args+=(--archive-now)
           [ -n "$LOOKBACK" ] && args+=(--lookback-days "$LOOKBACK")
           [ -n "$MAX_MESSAGES" ] && args+=(--max-messages "$MAX_MESSAGES")
           [ "$SKIP_CLAUDE" = "true" ] && args+=(--no-llm)

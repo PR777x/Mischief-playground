@@ -86,9 +86,15 @@ def cmd_auth(args) -> int:
 
 def cmd_run(args) -> int:
     from .brief import send_brief
+    from .cleanup import weekly_archive
     from .digest import send_digest
     from .pipeline import Pipeline
-    from .schedule import brief_due, digest_due
+    from .schedule import (
+        brief_due,
+        digest_due,
+        mark_weekly_archive_done,
+        weekly_archive_due,
+    )
 
     config = load_config(args.config)
     if args.lookback_days:
@@ -107,6 +113,15 @@ def cmd_run(args) -> int:
         # A broken triage must not also cost the user their morning brief.
         # Only the exception type is logged: messages can quote email content.
         log.error("triage failed: %s", describe_error(e))
+        rc = 1
+
+    try:
+        if (args.archive_now and config.weekly_archive.labels) or weekly_archive_due(config, store, now):
+            weekly_archive(mail, config, dry_run=args.dry_run)
+            if not args.dry_run:
+                mark_weekly_archive_done(config, store, now)
+    except Exception as e:
+        log.error("weekly archive failed: %s", describe_error(e))
         rc = 1
 
     if not args.skip_reports:
@@ -415,6 +430,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-messages", type=int, help="override triage.max_per_run (e.g. 1000 for a history backfill)")
     sp.add_argument("--force-brief", action="store_true")
     sp.add_argument("--force-digest", action="store_true")
+    sp.add_argument("--archive-now", action="store_true", help="run the weekly archive now (if it has labels set)")
     sp.add_argument("--skip-reports", action="store_true", help="don't send the brief/digest even if due")
     sp.set_defaults(fn=cmd_run)
 

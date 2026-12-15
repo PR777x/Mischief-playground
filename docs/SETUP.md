@@ -162,6 +162,15 @@ cron-job.org can start the workflow instead, every 15 minutes or hourly:
 
 Only one run happens at a time; extra starts wait or are dropped, so overlap is harmless.
 
+### Weekly archive
+
+Labels show where mail belongs; archiving takes it out of your Inbox (it stays
+under its label). `weekly_archive` does that once a week for the labels you list,
+for mail that arrived 3 to 10 days earlier, so it sits in your Inbox for a few days
+first. Needs me, Historical Action and starred mail are never archived. To try it
+right away, use **Run workflow** and tick **Run the weekly archive now** (with
+**Dry run** ticked, the log just says how many it would archive).
+
 ### Sorting older mail (one-time backfill)
 
 A normal run looks back 2 days and sorts at most 100 emails. To sort older mail that's

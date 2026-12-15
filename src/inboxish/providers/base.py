@@ -19,10 +19,13 @@ class MailProvider(Protocol):
         """IDs of messages currently in the INBOX received in the last N days, newest first."""
 
     def list_ids_with_label(
-        self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500
+        self, label: str, newer_than_days: int, unread: bool | None = None, max_results: int = 500,
+        *, older_than_days: int = 0, inbox_only: bool = False,
     ) -> list[str]:
-        """IDs of messages carrying `label` (a label NAME), received in the last N days.
-        unread=True -> only unread; unread=False -> only read; None -> both."""
+        """IDs of messages carrying `label` (a label NAME), received in the last N days
+        (and, with older_than_days, at least that many days ago).
+        unread=True -> only unread; unread=False -> only read; None -> both.
+        inbox_only -> only messages still in the Inbox."""
 
     def get_message(self, msg_id: str) -> Email:
         """Fetch one message, including headers, plain-text body and label names."""

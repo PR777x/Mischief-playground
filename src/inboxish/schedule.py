@@ -89,3 +89,21 @@ def mark_brief_sent(config: Config, store: Store, now_utc: datetime) -> None:
 def mark_digest_sent(config: Config, store: Store, now_utc: datetime) -> None:
     local = local_now(config, now_utc)
     store.set("last_digest_week", f"{local.isocalendar().year}-W{local.isocalendar().week:02d}")
+
+
+def _week(local: datetime) -> str:
+    return f"{local.isocalendar().year}-W{local.isocalendar().week:02d}"
+
+
+def weekly_archive_due(config: Config, store: Store, now_utc: datetime) -> bool:
+    wa = config.weekly_archive
+    if not wa.enabled or not wa.labels:
+        return False
+    local = local_now(config, now_utc)
+    if WEEKDAYS[local.weekday()] != wa.day or local.time() < parse_hhmm(wa.time):
+        return False
+    return store.get("last_weekly_archive_week") != _week(local)
+
+
+def mark_weekly_archive_done(config: Config, store: Store, now_utc: datetime) -> None:
+    store.set("last_weekly_archive_week", _week(local_now(config, now_utc)))
