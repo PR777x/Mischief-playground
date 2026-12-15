@@ -22,6 +22,10 @@ collects anyone's data.
 - If the owner turns on AI features, the sender, subject and start of the body of
   some emails (and the recent thread for reply drafts) are sent to the Anthropic API
   using the owner's own API key, under Anthropic's API terms.
+- If the owner turns on phone pushes (`notify.ntfy_topic`), each push (who an email
+  is from and, unless `notify.include_subject` is off, its subject) is sent through
+  the ntfy service (ntfy.sh, or the server the owner sets) to the owner's phone.
+  Pushes are off by default.
 - Nothing is sold, shared or used for advertising. No data goes anywhere else.
 
 ## Google API Services User Data Policy
