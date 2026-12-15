@@ -95,6 +95,9 @@ def text_color_for(background: str) -> str:
     return "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
 
 
+ACTION_LABELS = {"mute", "keep"}
+
+
 class LabelsConfig(BaseModel):
     # Labels are named "<prefix>/<name>" and nest under one folder in Gmail.
     # Set prefix: "" for plain names ("Needs me", "The Pit Log"): Gmail's phone
@@ -116,7 +119,11 @@ class LabelsConfig(BaseModel):
         return "/".join(" ".join(p.split()) for p in str(v or "").split("/") if p.strip())
 
     def full(self, name: str) -> str:
-        return f"{self.prefix}/{name}" if self.prefix else name
+        if self.prefix:
+            return f"{self.prefix}/{name}"
+        # Gmail refuses some plain names ("Mute" is reserved), so the labels you
+        # put on mail yourself keep a folder even with no prefix.
+        return f"Inboxish/{name}" if name.lower() in ACTION_LABELS else name
 
     @field_validator("custom_colors", mode="before")
     @classmethod

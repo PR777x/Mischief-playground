@@ -18,6 +18,7 @@ from .config import Config
 from .extract import extract_package
 from .llm import LLM
 from .models import Category, Classification, Decision, Email, RunStats
+from .providers._google import describe_error
 from .providers.base import MailProvider
 from .store import Store
 
@@ -134,7 +135,7 @@ class Pipeline:
                 else:
                     skipped += 1
             except Exception as exc:  # noqa: BLE001 - retried next run
-                log.warning("couldn't rename a label (%s); will try again next run", type(exc).__name__)
+                log.warning("couldn't rename a label (%s); will try again next run", describe_error(exc))
                 return
         if renamed:
             log.info("renamed %d label(s) for the new label prefix", renamed)

@@ -425,7 +425,7 @@ def test_empty_prefix_gives_plain_label_names():
     cfg = Config.model_validate({"labels": {"prefix": ""}, "tags": [{"name": "Pit Log", "from": ["*@pit.example"]}]})
     assert cfg.label_for(Category.NEEDS_ME) == "Needs me"
     assert cfg.tag_label("Pit Log") == "Pit Log"
-    assert cfg.mute_label == "Mute"
+    assert cfg.mute_label == "Inboxish/Mute"
     assert Config.model_validate({"labels": {"prefix": " /In box/ "}}).label_for(Category.FYI) == "In box/FYI"
 
 
@@ -455,3 +455,12 @@ def test_prefix_rename_skips_when_new_name_is_taken(store, mail):
     new_cfg = Config.model_validate({"default_tags": False, "labels": {"prefix": ""}})
     Pipeline(new_cfg, store, mail, FakeLLM(new_cfg), now=NOW).run_triage()
     assert "Inboxish/Needs me" in labels(mail, a.id)  # left as it was, nothing lost
+
+
+def test_empty_prefix_keeps_mute_and_keep_in_a_folder(store, mail):
+    # Gmail refuses a label named "Mute", so these two stay "Inboxish/...".
+    cfg = Config.model_validate({"default_tags": False, "labels": {"prefix": ""}})
+    assert cfg.mute_label == "Inboxish/Mute" and cfg.keep_label == "Inboxish/Keep"
+    assert ("Inboxish/Mute", "Inboxish/Mute") not in cfg.label_renames("Inboxish")
+    assert all("Mute" not in pair[0] for pair in cfg.label_renames("Inboxish"))
+    assert "Inboxish/Mute" in cfg.label_colors()[0]

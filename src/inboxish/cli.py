@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import Config, ConfigError, load_config
+from .providers._google import describe_error
 
 log = logging.getLogger("inboxish")
 
@@ -105,7 +106,7 @@ def cmd_run(args) -> int:
     except Exception as e:
         # A broken triage must not also cost the user their morning brief.
         # Only the exception type is logged: messages can quote email content.
-        log.error("triage failed: %s", type(e).__name__)
+        log.error("triage failed: %s", describe_error(e))
         rc = 1
 
     if not args.skip_reports:

@@ -29,6 +29,26 @@ def http_status(exc: HttpError) -> int | None:
 RATE_LIMIT_REASONS = ("ratelimitexceeded", "userratelimitexceeded", "quotaexceeded")
 
 
+def describe_error(exc: BaseException) -> str:
+    """The exception type, plus the HTTP status and Google's reason code for API
+    errors ("HttpError 400 invalidArgument"). Never the message text, which can
+    quote email content."""
+    if not isinstance(exc, HttpError):
+        return type(exc).__name__
+    out = f"HttpError {http_status(exc) or '?'}"
+    try:
+        import json
+
+        err = json.loads((getattr(exc, "content", b"") or b"{}").decode("utf-8", "replace")).get("error", {})
+        reasons = [e.get("reason") for e in err.get("errors", []) if isinstance(e, dict)]
+        reason = next((r for r in reasons if r), None) or err.get("status")
+        if isinstance(reason, str) and reason.replace("_", "").isalnum() and len(reason) < 40:
+            out += f" {reason}"
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 def is_rate_limited(exc: HttpError) -> bool:
     status = http_status(exc)
     if status == 429:

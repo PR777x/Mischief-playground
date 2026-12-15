@@ -524,3 +524,20 @@ def test_rename_label() -> None:
     assert p.rename_label("Inboxish/Nope", "Nope") is False  # doesn't exist
     assert p.rename_label("Inboxish/FYI", "taken") is False  # name taken (case-insensitive)
     assert p.rename_label("INBOX", "Box") is False  # system labels are never renamed
+
+
+def test_describe_error_shows_status_and_reason_only() -> None:
+    import json
+
+    from googleapiclient.errors import HttpError
+
+    from inboxish.providers._google import describe_error
+
+    class Resp(dict):
+        status = 400
+        reason = "Bad Request"
+
+    body = {"error": {"message": "secret subject line", "errors": [{"reason": "invalidArgument"}]}}
+    e = HttpError(Resp(), json.dumps(body).encode())
+    assert describe_error(e) == "HttpError 400 invalidArgument"
+    assert describe_error(ValueError("x")) == "ValueError"
