@@ -64,7 +64,7 @@ class Notifier:
         nothing is sent (the brief still lists these)."""
         if not self.enabled or self.store.was_notified(p.kind, p.key):
             return False
-        if self.dry_run:
+        if self.dry_run or self.failed >= 3:  # ntfy unreachable: don't stall the run
             return False
         n = self.config.notify
         headers = {
@@ -77,9 +77,9 @@ class Notifier:
             headers["Click"] = p.click
         try:
             self._send(f"{n.ntfy_server}/{n.ntfy_topic}", headers, p.body[:1000].encode("utf-8"))
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except Exception as e:  # noqa: BLE001 - a push must never break a run
             self.failed += 1
-            log.warning("push notification failed (%s); will try again next run", type(e).__name__)
+            log.warning("push notification failed (%s)", type(e).__name__)
             return False
         self.store.mark_notified(p.kind, p.key, now)
         self.sent += 1
