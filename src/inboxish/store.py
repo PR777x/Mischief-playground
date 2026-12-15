@@ -165,6 +165,15 @@ class StoredMessage:
         return f"https://mail.google.com/mail/u/0/#all/{self.thread_id}"
 
 
+def _category(value: str) -> Category:
+    """A stored category; one this version doesn't know (state saved by a newer
+    inboxish) reads as FYI instead of crashing."""
+    try:
+        return Category(value)
+    except ValueError:
+        return Category.FYI
+
+
 def _row_to_msg(r: sqlite3.Row) -> StoredMessage:
     deadlines = [Deadline(**d) for d in json.loads(r["deadlines_json"] or "[]")]
     pkg = PackageInfo(**json.loads(r["package_json"])) if r["package_json"] else None
@@ -175,7 +184,7 @@ def _row_to_msg(r: sqlite3.Row) -> StoredMessage:
         sender_name=r["sender_name"] or "",
         subject=r["subject"] or "",
         date=datetime.fromisoformat(r["date"]),
-        category=Category(r["category"]),
+        category=_category(r["category"]),
         confidence=r["confidence"],
         source=r["source"],
         reason=r["reason"] or "",
@@ -187,7 +196,7 @@ def _row_to_msg(r: sqlite3.Row) -> StoredMessage:
         unread_at_classify=bool(r["unread_at_classify"]),
         archived=bool(r["archived"]),
         drafted=bool(r["drafted"]),
-        corrected_to=Category(r["corrected_to"]) if r["corrected_to"] else None,
+        corrected_to=_category(r["corrected_to"]) if r["corrected_to"] else None,
         processed_at=datetime.fromisoformat(r["processed_at"]),
         tags=_tags(r),
         one_click=bool(r["one_click"]) if "one_click" in r.keys() else False,
@@ -493,7 +502,7 @@ class Store:
             c.execute("DELETE FROM learned_rules WHERE key=?", (key,))
 
     def learned_rules(self) -> dict[str, Category]:
-        return {r["key"]: Category(r["category"]) for r in self.conn.execute("SELECT key, category FROM learned_rules")}
+        return {r["key"]: _category(r["category"]) for r in self.conn.execute("SELECT key, category FROM learned_rules")}
 
     def learned_rules_detail(self) -> list[dict]:
         return [dict(r) for r in self.conn.execute("SELECT * FROM learned_rules ORDER BY updated_at DESC")]
