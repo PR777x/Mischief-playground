@@ -27,6 +27,7 @@ class FakeDraft:
     message_id: str
     thread_id: str
     body: str
+    from_address: str = ""
 
 
 @dataclass
@@ -129,7 +130,8 @@ class FakeMailProvider:
 
     def search_ids(self, query: str, max_results: int = 500) -> list[str]:
         """Understands the handful of Gmail search terms inboxish uses:
-        from:, in:inbox, label:, newer_than:Nd, is:unread and -is:unread."""
+        from:, in:inbox, in:sent, label:, newer_than:Nd, older_than:Nd, is:unread,
+        is:starred, and "-" in front of any of them."""
         tests = []
         for tok in query.split():
             neg = tok.startswith("-")
@@ -143,8 +145,14 @@ class FakeMailProvider:
                 t = lambda e, v=val: v in {x.lower().replace("/", "-").replace(" ", "-") for x in e.labels}  # noqa: E731
             elif key == "newer_than" and val.endswith("d"):
                 t = lambda e, d=int(val[:-1]): self._within(e, d)  # noqa: E731
+            elif key == "in" and val == "sent":
+                t = lambda e: "SENT" in e.labels or e.sender == self.address  # noqa: E731
+            elif key == "older_than" and val.endswith("d"):
+                t = lambda e, d=int(val[:-1]): not self._within(e, d)  # noqa: E731
             elif key == "is" and val == "unread":
                 t = lambda e: "UNREAD" in e.labels  # noqa: E731
+            elif key == "is" and val == "starred":
+                t = lambda e: "STARRED" in e.labels  # noqa: E731
             else:
                 raise ValueError(f"fake search doesn't understand {tok!r}")
             tests.append((t, neg))
@@ -173,11 +181,21 @@ class FakeMailProvider:
             e.thread_id == thread_id and e.sender == self.address and e.date > after for e in self.messages.values()
         )
 
+    def thread_activity(self, thread_id: str) -> list[tuple[str, bool, datetime]]:
+        return [(e.id, e.sender == self.address or "SENT" in e.labels, e.date)
+                for e in self.get_thread(thread_id) if "TRASH" not in e.labels]
+
+    def batch_modify(self, msg_ids: list[str], add: list[str] | None = None, remove: list[str] | None = None) -> None:
+        self.batch_calls = getattr(self, "batch_calls", 0) + 1
+        for mid in msg_ids:
+            self.modify(mid, add, remove)
+
     def get_thread(self, thread_id: str) -> list[Email]:
         return sorted((e for e in self.messages.values() if e.thread_id == thread_id), key=lambda e: e.date)
 
-    def create_draft(self, reply_to: Email, body_text: str) -> str:
-        d = FakeDraft(id=f"draft-{next(self._ids)}", message_id=reply_to.id, thread_id=reply_to.thread_id, body=body_text)
+    def create_draft(self, reply_to: Email, body_text: str, from_address: str = "") -> str:
+        d = FakeDraft(id=f"draft-{next(self._ids)}", message_id=reply_to.id, thread_id=reply_to.thread_id, body=body_text,
+                      from_address=from_address)
         self.drafts.append(d)
         return d.id
 

@@ -106,14 +106,41 @@ def cmd_run(args) -> int:
     llm = _llm(config, args.no_llm)
     now = datetime.now(timezone.utc)
 
+    from .notify import Notifier
+
+    notifier = Notifier(config, store, dry_run=args.dry_run)
     try:
-        stats = Pipeline(config, store, mail, llm, dry_run=args.dry_run).run_triage()
+        stats = Pipeline(config, store, mail, llm, dry_run=args.dry_run, notifier=notifier).run_triage()
         rc = 0 if stats.errors == 0 or stats.processed > 0 else 1
     except Exception as e:
         # A broken triage must not also cost the user their morning brief.
         # Only the exception type is logged: messages can quote email content.
         log.error("triage failed: %s", describe_error(e))
         rc = 1
+
+    from .support import check_support
+    from .waiting import track_waiting
+
+    for name, step in (
+        ("waiting on reply", lambda: track_waiting(mail, store, config, now, dry_run=args.dry_run)),
+        ("support check", lambda: check_support(mail, store, config, notifier, now, dry_run=args.dry_run)),
+    ):
+        try:
+            step()
+        except Exception as e:
+            log.error("%s failed: %s", name, describe_error(e))
+            rc = 1
+    if notifier.sent or notifier.failed:
+        log.info("push notifications: %d sent, %d failed", notifier.sent, notifier.failed)
+
+    if args.bulk_archive_days:
+        from .cleanup import bulk_archive
+
+        try:
+            bulk_archive(mail, config, args.bulk_archive_days, dry_run=args.dry_run, mark_read=args.bulk_archive_mark_read)
+        except Exception as e:
+            log.error("bulk archive failed: %s", describe_error(e))
+            rc = 1
 
     try:
         if (args.archive_now and config.weekly_archive.labels) or weekly_archive_due(config, store, now):
@@ -432,6 +459,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--force-digest", action="store_true")
     sp.add_argument("--archive-now", action="store_true", help="run the weekly archive now (if it has labels set)")
     sp.add_argument("--skip-reports", action="store_true", help="don't send the brief/digest even if due")
+    sp.add_argument("--bulk-archive-days", type=int, default=0, metavar="N",
+                    help="one-off: archive Inbox mail older than N days (except starred, Needs me, "
+                         "Historical Action, Waiting on); try it with --dry-run first")
+    sp.add_argument("--bulk-archive-mark-read", action="store_true", help="with --bulk-archive-days: also mark it read")
     sp.set_defaults(fn=cmd_run)
 
     for name, fn in (("brief", cmd_brief), ("digest", cmd_digest)):

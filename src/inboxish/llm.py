@@ -18,7 +18,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ValidationError
 
-from .config import Config
+from .config import Config, SupportSite
 from .models import Category, Classification, Deadline, Email, PackageInfo
 
 log = logging.getLogger(__name__)
@@ -118,8 +118,11 @@ class LLM(Protocol):
     def classify(self, emails: list[Email], hints: dict[str, Classification], today: datetime) -> dict[str, Classification]:
         """Classify a batch. Returns {email_id: Classification}; may omit ids it couldn't handle."""
 
-    def draft_reply(self, email: Email, thread: list[Email], user_address: str = "") -> str | None:
-        """Return a plain-text reply body, or None if no draft should be made."""
+    def draft_reply(
+        self, email: Email, thread: list[Email], user_address: str = "", support: SupportSite | None = None
+    ) -> str | None:
+        """Return a plain-text reply body, or None if no draft should be made.
+        ``support``: the email came to this support address; answer as that business."""
 
     def digest(self, items: list[dict]) -> dict | None:
         """Summarize a week of newsletters: {"overview": str, "highlights": [{source, headline, why_it_matters}]}."""
@@ -291,7 +294,9 @@ class ClaudeLLM:
         return out
 
     # ---- drafts --------------------------------------------------------------
-    def draft_reply(self, email: Email, thread: list[Email], user_address: str = "") -> str | None:
+    def draft_reply(
+        self, email: Email, thread: list[Email], user_address: str = "", support: SupportSite | None = None
+    ) -> str | None:
         if self._over_budget():
             return None
         cfg = self.config.drafts
@@ -300,8 +305,19 @@ class ClaudeLLM:
         style = [f"Tone: {cfg.tone}."]
         if cfg.about_me:
             style.append(f"About the user: {cfg.about_me}")
-        if cfg.signature:
-            style.append(f"End with this signature exactly:\n{cfg.signature}")
+        signature = cfg.signature
+        if support is not None:
+            style.append(
+                f"This email came to the customer-support address of {support.name}, a business the user runs. "
+                "Reply as that business's support: friendly, clear, and helpful. Answer only from the facts below "
+                "and the thread; where you would need a fact you don't have (an order status, a refund decision), "
+                "write a short [placeholder] for the user to fill in rather than guessing."
+            )
+            if support.faq.strip():
+                style.append(f"Facts and policies for {support.name}:\n{support.faq.strip()}")
+            signature = support.signature or signature
+        if signature:
+            style.append(f"End with this signature exactly:\n{signature}")
         prompt = (
             "\n".join(style)
             + (f"\n\nThe user's address is {user_address}.\n" if user_address else "\n\n")
@@ -364,6 +380,7 @@ class FakeLLM:
         self.cost_per_call = cost_per_call
         self.classify_calls: list[list[str]] = []
         self.draft_calls: list[str] = []
+        self.draft_support: list[str] = []
 
     def classify(self, emails: list[Email], hints: dict[str, Classification], today: datetime) -> dict[str, Classification]:
         self.classify_calls.append([e.id for e in emails])
@@ -402,8 +419,11 @@ class FakeLLM:
             )
         return out
 
-    def draft_reply(self, email: Email, thread: list[Email], user_address: str = "") -> str | None:
+    def draft_reply(
+        self, email: Email, thread: list[Email], user_address: str = "", support: SupportSite | None = None
+    ) -> str | None:
         self.draft_calls.append(email.id)
+        self.draft_support.append(support.name if support else "")
         self.usage.add(Usage(1, 2000, 200, self.cost_per_call * 10))
         name = (email.sender_name or email.sender).split()[0]
         return f"Hi {name},\n\nThanks for reaching out - [your answer here].\n\nBest,"

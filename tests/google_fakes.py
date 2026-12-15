@@ -149,6 +149,13 @@ class FakeGmailService(FakeService):
         msg["labelIds"] = labels
         return {"id": id, "labelIds": labels}
 
+    def h_messages_batchModify(self, userId: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.batch_calls = getattr(self, "batch_calls", []) + [len(body["ids"])]
+        for mid in body["ids"]:
+            self.h_messages_modify(userId, mid, {"addLabelIds": body.get("addLabelIds", []),
+                                                  "removeLabelIds": body.get("removeLabelIds", [])})
+        return {}
+
     def h_threads_modify(self, userId: str, id: str, body: dict[str, Any]) -> dict[str, Any]:
         return {"id": id}
 

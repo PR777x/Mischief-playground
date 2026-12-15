@@ -508,7 +508,37 @@ class GmailProvider:
                 return True
         return False
 
+    def thread_activity(self, thread_id: str) -> list[tuple[str, bool, datetime]]:
+        thread = self._exec(
+            self._users.threads().get(userId="me", id=thread_id, format="minimal")
+        )
+        out: list[tuple[str, bool, datetime]] = []
+        for msg in thread.get("messages", []) or []:
+            labels = msg.get("labelIds") or []
+            if "TRASH" in labels:
+                continue
+            at = _internal_date(msg)
+            if at is None:
+                continue
+            out.append((str(msg.get("id")), "SENT" in labels, at))
+        out.sort(key=lambda t: t[2])
+        return out
+
     # ---- writing ------------------------------------------------------------
+    def batch_modify(self, msg_ids: list[str], add: list[str] | None = None, remove: list[str] | None = None) -> None:
+        add_ids: list[str] = []
+        for name in add or []:
+            lid = self._label_id(name)
+            if lid is None:
+                raise KeyError(f"label {name!r} does not exist (call ensure_labels first)")
+            add_ids.append(lid)
+        remove_ids = [lid for lid in (self._label_id(n) for n in remove or []) if lid is not None]
+        if not msg_ids or (not add_ids and not remove_ids):
+            return
+        for i in range(0, len(msg_ids), 1000):  # the API's limit per call
+            body = {"ids": list(msg_ids[i:i + 1000]), "addLabelIds": add_ids, "removeLabelIds": remove_ids}
+            self._exec(self._users.messages().batchModify(userId="me", body=body))
+
     def modify(self, msg_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
         add_ids: list[str] = []
         for name in add or []:
@@ -541,9 +571,13 @@ class GmailProvider:
     def trash(self, msg_id: str) -> None:
         self._exec(self._users.messages().trash(userId="me", id=msg_id))
 
-    def create_draft(self, reply_to: Email, body_text: str) -> str:
-        """Create a reply draft in the original thread. Never sends."""
+    def create_draft(self, reply_to: Email, body_text: str, from_address: str = "") -> str:
+        """Create a reply draft in the original thread. Never sends. With
+        ``from_address`` (a send-as alias set up in Gmail), the draft is from it."""
         msg = EmailMessage()
+        sender = _one_line(from_address)
+        if sender:
+            msg["From"] = sender
         reply_addr = _one_line(reply_to.header("reply-to"))
         if reply_addr:
             msg["To"] = reply_addr

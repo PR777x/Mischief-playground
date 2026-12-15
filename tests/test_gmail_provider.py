@@ -558,3 +558,40 @@ def test_modify_thread() -> None:
     p.modify_thread("T1", add=["Handled"], remove=["INBOX"])
     call = svc.calls_to("threads.modify")[-1]
     assert call["id"] == "T1" and call["body"] == {"addLabelIds": ["L7"], "removeLabelIds": ["INBOX"]}
+
+
+def test_thread_activity() -> None:
+    p, svc, _ = make_provider()
+    t0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    svc.threads["t"] = {
+        "id": "t",
+        "messages": [
+            {"id": "2", "labelIds": ["SENT"], "internalDate": ms(t0 + timedelta(hours=1))},
+            {"id": "1", "labelIds": ["INBOX"], "internalDate": ms(t0)},
+            {"id": "x", "labelIds": ["TRASH"], "internalDate": ms(t0)},
+        ],
+    }
+    assert p.thread_activity("t") == [("1", False, t0), ("2", True, t0 + timedelta(hours=1))]
+    assert svc.calls_to("threads.get")[0]["format"] == "minimal"
+
+
+def test_batch_modify_chunks_by_1000() -> None:
+    p, svc, _ = make_provider()
+    ids = [f"m{i}" for i in range(2500)]
+    p.batch_modify(ids, remove=["INBOX"])
+    assert svc.batch_calls == [1000, 1000, 500]
+    assert "INBOX" not in svc.messages["m2499"]["labelIds"]
+    p.batch_modify([], remove=["INBOX"])
+    assert svc.batch_calls == [1000, 1000, 500]
+
+
+def test_create_draft_from_alias() -> None:
+    import base64
+
+    p, svc, _ = make_provider()
+    from conftest import make_email
+
+    e = make_email()
+    p.create_draft(e, "Thanks!", from_address="Support <support@shop.example>")
+    raw = base64.urlsafe_b64decode(svc.drafts[-1]["message"]["raw"]).decode()
+    assert "From: Support <support@shop.example>" in raw

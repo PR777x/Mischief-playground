@@ -290,3 +290,35 @@ def reopen_handled(mail: MailProvider, store: Store, config: Config, thread_ids:
             store.record_correction(m.id, back, source="dashboard")
         done += 1
     return done
+
+
+BULK_ARCHIVE_LIMIT = 100_000
+
+
+def label_search_term(label: str) -> str:
+    """A label name as Gmail search writes it: ``Needs me`` -> ``label:needs-me``."""
+    return "label:" + re.sub(r"[\s/]+", "-", label.strip().lower())
+
+
+def bulk_archive(
+    mail: MailProvider, config: Config, older_than_days: int, *, dry_run: bool = False,
+    mark_read: bool = False, limit: int = BULK_ARCHIVE_LIMIT,
+) -> int:
+    """One-off backlog cleanup: archive everything in the Inbox older than N
+    days, except starred mail and mail labeled Needs me, Historical Action or
+    Waiting on. Archived mail keeps its labels and stays searchable; nothing is
+    deleted. Returns how many were archived (or would be, in a dry run)."""
+    from .models import Category
+
+    if older_than_days < 1:
+        raise ValueError("bulk archive needs older_than_days of at least 1")
+    keep = [config.label_for(Category.NEEDS_ME), config.label_for(Category.HISTORICAL), config.waiting_label]
+    query = " ".join(
+        [f"in:inbox older_than:{int(older_than_days)}d", "-is:starred", *(f"-{label_search_term(k)}" for k in keep)]
+    )
+    ids = mail.search_ids(query, max_results=limit)
+    if not dry_run and ids:
+        mail.batch_modify(ids, remove=["INBOX", *(["UNREAD"] if mark_read else [])])
+    log.info("bulk archive (older than %d days): %s %d email(s)%s", older_than_days,
+             "would archive" if dry_run else "archived", len(ids), " (limit reached)" if len(ids) >= limit else "")
+    return len(ids)

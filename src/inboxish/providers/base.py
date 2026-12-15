@@ -59,11 +59,18 @@ class MailProvider(Protocol):
     def thread_has_reply_from_me(self, thread_id: str, after: datetime) -> bool:
         """True if the user sent a message in this thread after `after`."""
 
+    def thread_activity(self, thread_id: str) -> list[tuple[str, bool, datetime]]:
+        """Every message of a conversation as (message id, sent by me, date), oldest first."""
+
+    def batch_modify(self, msg_ids: list[str], add: list[str] | None = None, remove: list[str] | None = None) -> None:
+        """Add/remove labels by NAME on many messages at once (large batches are split)."""
+
     def get_thread(self, thread_id: str) -> list[Email]:
         """All messages in a thread, oldest first (used as context for drafting replies)."""
 
-    def create_draft(self, reply_to: Email, body_text: str) -> str:
-        """Create a reply draft in the same thread. Never sends. Returns the draft id."""
+    def create_draft(self, reply_to: Email, body_text: str, from_address: str = "") -> str:
+        """Create a reply draft in the same thread. Never sends. Returns the draft id.
+        ``from_address``: send-as address to put in From (e.g. a support alias)."""
 
     def send_email(self, to: str, subject: str, html: str, text: str, labels: list[str] | None = None) -> str:
         """Send an email (used ONLY for the brief/digest to the user's own address). Returns message id."""

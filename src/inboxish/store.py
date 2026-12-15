@@ -135,6 +135,18 @@ CREATE TABLE IF NOT EXISTS sent_tracking (
     state_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sent_state ON sent_tracking(state);
+
+-- Mail to your support addresses. state: open, answered (you replied), closed
+-- (Handled, or older than the follow-up window).
+CREATE TABLE IF NOT EXISTS support_mail (
+    message_id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    site TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open',
+    state_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_support_state ON support_mail(state);
 """
 
 
@@ -337,6 +349,37 @@ class Store:
         d["sent_at"] = datetime.fromisoformat(d["sent_at"])
         d["state_at"] = datetime.fromisoformat(d["state_at"])
         return d
+
+    # ---- support mail ---------------------------------------------------------
+    def add_support(self, msg_id: str, thread_id: str, site: str, received_at: datetime, now: datetime | None = None) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO support_mail(message_id,thread_id,site,received_at,state,state_at) VALUES (?,?,?,?,?,?)",
+                (msg_id, thread_id, site, _iso(received_at), "open", _iso(now or utcnow())),
+            )
+
+    def set_support_state(self, msg_id: str, state: str, now: datetime | None = None) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE support_mail SET state=?, state_at=? WHERE message_id=?", (state, _iso(now or utcnow()), msg_id))
+
+    def support_items(self, states: tuple[str, ...] = ("open",), since: datetime | None = None, limit: int = 300) -> list[dict]:
+        """Support mail joined with what triage stored about it, newest first."""
+        marks = ",".join("?" for _ in states)
+        q = (f"SELECT s.*, m.sender, m.sender_name, m.subject, m.summary, COALESCE(m.corrected_to, m.category) AS cat "
+             f"FROM support_mail s LEFT JOIN messages m ON m.id = s.message_id WHERE s.state IN ({marks})")
+        args: list = list(states)
+        if since is not None:
+            q += " AND s.received_at >= ?"
+            args.append(_iso(since))
+        q += " ORDER BY s.received_at DESC LIMIT ?"
+        args.append(limit)
+        out = []
+        for r in self.conn.execute(q, args):
+            d = dict(r)
+            d["received_at"] = datetime.fromisoformat(d["received_at"])
+            d["state_at"] = datetime.fromisoformat(d["state_at"])
+            out.append(d)
+        return out
 
     # ---- messages ---------------------------------------------------------
     def has_message(self, msg_id: str) -> bool:

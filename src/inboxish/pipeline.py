@@ -143,7 +143,7 @@ class Pipeline:
                 self.notifier.push(Push("security", email.id, f"Security alert from {who}", body,
                                         click=self._gmail_link(email), priority=4, tags="lock"), now)
         if site is not None and cls.category in (Category.NEEDS_ME, Category.HISTORICAL):
-            self.store.mark_notified("support_seen", email.id, email.date)
+            self.store.add_support(email.id, email.thread_id, site.name, email.date, now)
             if fresh and cfg.alerts.support_new:
                 self.notifier.push(Push("support_new", email.id, f"New {site.name} support email",
                                         f"From {who}" + (f": {subject}" if subject else ""),
@@ -466,25 +466,33 @@ class Pipeline:
         if self._llm_budget_left() - (self.llm.usage.cost_usd if self.llm else 0) <= 0:
             return
         oldest = self._now() - timedelta(days=dcfg.max_age_days)
+        def site_of(d: Decision):
+            return self.config.support_site(d.email.recipients, d.classification.tags)
+
         candidates = [
             d
             for d in self.decisions
             if d.classification.category == Category.NEEDS_ME
-            and d.classification.needs_reply
+            and (d.classification.needs_reply or site_of(d) is not None)
             and d.email.id not in self._no_draft
             and d.email.sender not in self._muted
             and d.email.date >= oldest  # a backfill must not draft replies to old conversations
         ]
-        candidates.sort(key=lambda d: d.email.date, reverse=True)
+        # Support email first (customers are waiting), then newest first.
+        candidates.sort(key=lambda d: (site_of(d) is None, -d.email.date.timestamp()))
         for d in candidates[: dcfg.max_per_run]:
             try:
                 if self.mail.thread_has_reply_from_me(d.email.thread_id, d.email.date):
                     continue
+                site = site_of(d)
                 thread = self.mail.get_thread(d.email.thread_id)
-                body = self.llm.draft_reply(d.email, thread, user_address=self.mail.my_address())
+                body = self.llm.draft_reply(d.email, thread, user_address=self.mail.my_address(), support=site)
                 if not body:
                     continue
-                draft_id = self.mail.create_draft(d.email, body)
+                if site is not None and site.from_address:
+                    draft_id = self.mail.create_draft(d.email, body, from_address=site.from_address)
+                else:
+                    draft_id = self.mail.create_draft(d.email, body)
                 self.mail.modify(d.email.id, add=[self.config.drafted_label])
                 model = getattr(self.config.llm, "draft_model", "")
                 self.store.mark_drafted(d.email.id, draft_id, model)

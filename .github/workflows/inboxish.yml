@@ -36,6 +36,14 @@ on:
         description: "Run the weekly archive now"
         type: boolean
         default: false
+      bulk_archive_days:
+        description: "One-off cleanup: archive Inbox mail older than this many days (keeps starred, Needs me, Historical Action, Waiting on; blank = off). Try with Dry run first."
+        type: string
+        default: ""
+      bulk_archive_mark_read:
+        description: "With the cleanup: also mark that mail read"
+        type: boolean
+        default: false
       lookback_days:
         description: "Look back this many days (e.g. 365 for a history backfill; blank = config)"
         type: string
@@ -155,6 +163,8 @@ jobs:
           FORCE_BRIEF: ${{ inputs.force_brief }}
           FORCE_DIGEST: ${{ inputs.force_digest }}
           ARCHIVE_NOW: ${{ inputs.archive_now }}
+          BULK_DAYS: ${{ inputs.bulk_archive_days }}
+          BULK_READ: ${{ inputs.bulk_archive_mark_read }}
           LOOKBACK: ${{ inputs.lookback_days }}
           MAX_MESSAGES: ${{ inputs.max_messages }}
           SKIP_CLAUDE: ${{ inputs.skip_claude }}
@@ -164,6 +174,11 @@ jobs:
           [ "$FORCE_BRIEF" = "true" ] && args+=(--force-brief)
           [ "$FORCE_DIGEST" = "true" ] && args+=(--force-digest)
           [ "$ARCHIVE_NOW" = "true" ] && args+=(--archive-now)
+          if [ -n "$BULK_DAYS" ]; then
+            [[ "$BULK_DAYS" =~ ^[0-9]+$ ]] || { echo "::error::bulk_archive_days must be a whole number"; exit 1; }
+            args+=(--bulk-archive-days "$BULK_DAYS")
+            [ "$BULK_READ" = "true" ] && args+=(--bulk-archive-mark-read)
+          fi
           [ -n "$LOOKBACK" ] && args+=(--lookback-days "$LOOKBACK")
           [ -n "$MAX_MESSAGES" ] && args+=(--max-messages "$MAX_MESSAGES")
           [ "$SKIP_CLAUDE" = "true" ] && args+=(--no-llm)

@@ -66,3 +66,25 @@ def test_due_once_a_week_after_the_set_time(store):
 def test_window_must_make_sense():
     with pytest.raises(Exception):
         _cfg(older_than_days=10, newer_than_days=3)
+
+
+def test_bulk_archive_keeps_protected_mail(config, store, mail):
+    from conftest import make_email
+
+    from inboxish.cleanup import bulk_archive, label_search_term
+    from inboxish.models import Category
+
+    mail.ensure_labels([config.label_for(Category.NEEDS_ME), config.waiting_label])
+    old = mail.add(make_email(hours_ago=24 * 40))
+    starred = mail.add(make_email(hours_ago=24 * 40, labels=["STARRED"]))
+    needs = mail.add(make_email(hours_ago=24 * 40, labels=[config.label_for(Category.NEEDS_ME)]))
+    waiting = mail.add(make_email(hours_ago=24 * 40, labels=[config.waiting_label]))
+    new = mail.add(make_email(hours_ago=24 * 5))
+    assert label_search_term("Inboxish/Needs me") == "label:inboxish-needs-me"
+    assert bulk_archive(mail, config, 30, dry_run=True) == 1
+    assert "INBOX" in mail.messages[old.id].labels
+    assert bulk_archive(mail, config, 30, mark_read=True) == 1
+    assert "INBOX" not in mail.messages[old.id].labels and "UNREAD" not in mail.messages[old.id].labels
+    for keep in (starred, needs, waiting, new):
+        assert "INBOX" in mail.messages[keep.id].labels
+    assert mail.batch_calls == 1
