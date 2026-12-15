@@ -182,6 +182,58 @@ first. Needs me, Historical Action and starred mail are never archived. To try i
 right away, use **Run workflow** and tick **Run the weekly archive now** (with
 **Dry run** ticked, the log just says how many it would archive).
 
+### Backlog cleanup (one-time bulk archive)
+
+A big, old Inbox can be cleared in one go: **Run workflow** with
+`bulk_archive_days` set (say `30`) archives every Inbox email older than that many
+days, except starred mail and anything labeled Needs me, Historical Action or Waiting
+on. Archived mail keeps its labels and stays searchable under **All Mail**; nothing is
+deleted. Tick **Dry run** the first time: the log then only says how many it would
+archive. Tick `bulk_archive_mark_read` to also mark that mail read.
+
+### Waiting on reply
+
+Sent mail that asks something (a question mark, "let me know", "can you...") and has
+no reply after `waiting.after_days` (3) gets the **Waiting on** label, and is listed
+in the brief and on the dashboard (**Action items > Waiting on others**). A reply, or
+a follow-up from you, takes the label off. To stop tracking one, take the label off
+in Gmail or press **Stop waiting**.
+
+### Phone pushes (ntfy)
+
+Pushes are free through [ntfy](https://ntfy.sh), with no account:
+
+1. Install the **ntfy** app (iPhone or Android).
+2. Tap **+**, and subscribe to the topic in your config's `notify.ntfy_topic`. Use a
+   long random topic: anyone who knows it could read your pushes.
+3. That's it. You get a push for security alerts, new support mail, overdue support
+   mail and (if `alerts.vip` is on) VIP mail. Each push is sent once. Set
+   `notify.include_subject: false` to leave subjects out of pushes.
+
+### Support mode
+
+List each site under `support:` with its addresses, `reply_within_hours`, an `faq`
+(shipping times, returns, sizing: the facts a reply needs) and a `signature`. Its mail
+then gets the dashboard's **Support** page (overdue ones first), pushes, and reply
+drafts written from that FAQ, made before other drafts. Drafts are never sent; where
+a fact is missing (an order status) the draft leaves a `[placeholder]`. With
+`from_address`, drafts are from that address; it must be set up as a **Send mail as**
+address in Gmail settings.
+
+### Security alerts
+
+New sign-ins, password changes and unusual-activity mail from Google, Apple,
+Microsoft and other security senders (or anything with the *Account Security* tag)
+is never archived, tops the brief, and is pushed to your phone. An alarming subject
+from an unknown sender is pushed with "check it's genuine": it may be phishing.
+Codes you asked for (verification codes) are left alone.
+
+### Packages
+
+The dashboard's **Packages** page lists shipments from the last 45 days, grouped by
+tracking number: on the way, no update lately, and delivered. Tracking numbers link
+to UPS, USPS, FedEx and DHL's own tracking pages.
+
 ### Sorting older mail (one-time backfill)
 
 A normal run looks back 2 days and sorts at most 100 emails. To sort older mail that's

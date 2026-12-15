@@ -45,6 +45,22 @@ Calendar APIs, and typically **$1-5/month** of Claude usage with a hard cap you 
   conversation is closed out: labeled Handled and archived. Reopen it any time.
 - **Weekly archive:** once a week, mail with the labels you pick that arrived 3-10 days ago
   leaves the Inbox (it stays under its label), so you still see it for a few days first.
+- **Waiting on reply:** sent mail that asks something and gets no answer in 3 days
+  gets the `Waiting on` label and shows in the brief and on the dashboard. A reply,
+  or your own follow-up, clears it.
+- **Support mode:** list your support addresses (say, a shop's support@) and that
+  mail gets its own dashboard page with an overdue badge, phone pushes when it
+  arrives and when it's overdue, and reply drafts written from that site's FAQ and
+  signature.
+- **Security alerts:** new sign-ins, password changes and unusual-activity mail is
+  never archived, tops the brief, and pushes to your phone. Alarming mail from an
+  unknown sender is flagged "check it's genuine".
+- **Phone pushes:** free, through the [ntfy](https://ntfy.sh) app; no account. Off
+  until you set a topic.
+- **Package tracker:** the dashboard's Packages page lists shipments from the last 45
+  days, grouped by tracking number, with links to the carrier's tracking page.
+- **Backlog cleanup:** a one-off bulk archive of Inbox mail older than N days
+  (starred, Needs me, Historical Action and Waiting on stay). Try it as a dry run first.
 - **Mute:** put the `Inboxish/Mute` label on any email (works in the Gmail app) and
   that sender's mail skips your inbox from then on, archived or sent to Trash as you
   choose. Remove the label to undo.

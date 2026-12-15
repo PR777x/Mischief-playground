@@ -145,10 +145,9 @@ class Pipeline:
                                         click=self._gmail_link(email), priority=4, tags="lock"), now)
         automated = bool(email.list_unsubscribe) or email.header("auto-submitted").lower() not in ("", "no") \
             or bool(re.match(r"(no-?reply|do-?not-?reply|notifications?|mailer-daemon)", email.sender, re.I))
-        # A customer asking about an order can look like a receipt: only skip automated ones.
-        if site is not None and cls.category not in (Category.JUNK, Category.NEWSLETTER) and not (
-            cls.category == Category.RECEIPT and automated
-        ):
+        # Customers, not store notifications: a question about an order can look
+        # like a receipt, so go by whether a person sent it.
+        if site is not None and not automated and cls.category not in (Category.JUNK, Category.NEWSLETTER):
             self.store.add_support(email.id, email.thread_id, site.name, email.date, now)
             if fresh and cfg.alerts.support_new:
                 self.notifier.push(Push("support_new", email.id, f"New {site.name} support email",

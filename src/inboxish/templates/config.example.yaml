@@ -110,6 +110,44 @@ weekly_archive:
   older_than_days: 3
   newer_than_days: 10
 
+# Waiting on reply: sent mail that asks something (a question, "let me know")
+# and gets no reply in after_days days gets the "Waiting on" label and shows in
+# the brief and dashboard. A reply or your follow-up clears it; take the label
+# off in Gmail to stop tracking one.
+waiting:
+  enabled: true
+  after_days: 3
+  window_days: 30           # how far back sent mail is looked at
+  only_questions: true      # false = track every email you send
+
+# Phone pushes through ntfy (free, no account): install the ntfy app, subscribe
+# to your topic, and paste the same topic here. Pick a long random topic: anyone
+# who knows it can read your pushes. Leave it empty for no pushes.
+notify:
+  ntfy_topic: ""            # e.g. inboxish-k3v9q2x7m1p8
+  include_subject: true     # false = pushes say only who it's from
+
+alerts:
+  security: true            # new sign-ins, password changes: never archived, pushed
+  security_tags: [Account Security]
+  support_new: true         # push new mail to your support addresses
+  support_overdue: true     # push once when support mail passes reply_within_hours
+  vip: false                # push new Needs me mail from VIP senders
+
+# Support mode: mail to these addresses is tracked on the dashboard's Support
+# page and in the brief, pushed to your phone, and drafted first, using the
+# facts below. From_address (optional) must be a "Send mail as" address in Gmail.
+support: []
+#  - name: My Shop
+#    addresses: [support@myshop.com]
+#    reply_within_hours: 24
+#    faq: |
+#      Orders ship within 2 business days from Ohio. Returns: 30 days, unworn.
+#    signature: |
+#      Thanks!
+#      The My Shop team
+#    from_address: support@myshop.com
+
 unsubscribe:
   min_messages: 3           # suggest senders with at least this many emails...
   window_days: 45           # ...in this many days

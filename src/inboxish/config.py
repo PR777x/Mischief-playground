@@ -499,7 +499,9 @@ class SupportSite(BaseModel):
 
     name: str
     addresses: list[str] = Field(default_factory=list)
-    tag: str = ""  # the tag its mail gets (defaults to the site name)
+    # Also count mail with this tag as support mail (by default only mail sent
+    # to ``addresses`` is).
+    tag: str = ""
     reply_within_hours: int = Field(default=24, ge=1)
     # Facts for reply drafts: shipping times, return policy, sizing, links...
     faq: str = ""
@@ -511,10 +513,6 @@ class SupportSite(BaseModel):
     @classmethod
     def _addrs(cls, v):
         return [str(a).strip().lower() for a in (v or []) if str(a).strip()]
-
-    @property
-    def tag_name(self) -> str:
-        return self.tag or self.name
 
 
 class HandledConfig(BaseModel):
@@ -744,7 +742,7 @@ class Config(BaseModel):
         to = {r.lower() for r in recipients}
         tagset = {t.lower() for t in tags}
         for site in self.support:
-            if to & set(site.addresses) or site.tag_name.lower() in tagset:
+            if to & set(site.addresses) or (site.tag and site.tag.lower() in tagset):
                 return site
         return None
 

@@ -36,7 +36,9 @@ def test_config_lowercases_and_matches():
     c = cfg()
     assert c.support[0].addresses == ["support@thepitlog.example"]
     assert c.support_site(["SUPPORT@thepitlog.example"]).name == "The Pit Log"
-    assert c.support_site([], ["the pit log"]).name == "The Pit Log"
+    assert c.support_site([], ["the pit log"]) is None  # tags only count when set
+    c2 = cfg(support=[{**SITE, "tag": "The Pit Log"}])
+    assert c2.support_site([], ["the pit log"]).name == "The Pit Log"
     assert c.support_site(["x@y.example"]) is None
 
 
@@ -72,6 +74,13 @@ def test_overdue_push_once_then_answered(store, mail):
     mail.add(make_email(sender=ME, thread_id=e.thread_id, hours_ago=-29, labels=["SENT"]))
     st = check_support(mail, store, c, n, later)
     assert st.answered == 1 and store.support_items() == []
+
+
+def test_automated_mail_to_support_is_not_tracked(store, mail):
+    c = cfg()
+    mail.add(make_email(sender="no-reply@shopify.example", subject="New order #1002", to=["support@thepitlog.example"]))
+    Pipeline(c, store, mail, FakeLLM(c), now=NOW, notifier=Notifier(c, store, send=Rec())).run_triage()
+    assert store.support_items() == []
 
 
 def test_handled_closes(store, mail):
