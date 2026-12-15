@@ -46,6 +46,9 @@ class BriefData:
     calendar_error: str = ""
     deadlines: list[DeadlineItem] = field(default_factory=list)
     packages: list[PackageItem] = field(default_factory=list)
+    security: list[StoredMessage] = field(default_factory=list)
+    support: list[dict] = field(default_factory=list)  # open support mail, with "overdue"
+    waiting: list[dict] = field(default_factory=list)  # your sent mail with no reply yet
     fyi: list[StoredMessage] = field(default_factory=list)
     fyi_total: int = 0
     counts: dict[str, int] = field(default_factory=dict)
@@ -67,7 +70,8 @@ class BriefData:
 
     @property
     def is_quiet(self) -> bool:
-        return not (self.needs_reply or self.needs_me_other or self.events or self.deadlines or self.packages or self.fyi)
+        return not (self.needs_reply or self.needs_me_other or self.events or self.deadlines or self.packages or self.fyi
+                    or self.security or self.support or self.waiting)
 
 
 def _greeting(hour: int) -> str:
@@ -154,6 +158,25 @@ def build_brief(
     data.packages.sort(key=lambda p: (("out for" not in p.status.lower()), -p.message.date.timestamp()))
     data.packages = data.packages[:10]
 
+    # --- Security alerts since the last brief -------------------------------------
+    for mid in store.notified_since("security_seen", window_start)[:10]:
+        m = store.get_message(mid)
+        if m is not None:
+            data.security.append(m)
+
+    # --- Support mail still open, and sent mail nobody has answered -------------
+    from .support import is_overdue
+
+    for item in store.support_items(("open",), since=now_utc - timedelta(days=14), limit=20):
+        item["overdue"] = is_overdue(item, config, now_utc)
+        item["gmail_url"] = f"https://mail.google.com/mail/u/0/#all/{item['thread_id']}"
+        data.support.append(item)
+    data.support.sort(key=lambda i: (not i["overdue"], i["received_at"]))
+    for item in store.sent_items(("waiting",), limit=15):
+        item["days"] = max(0, (now_utc - item["sent_at"]).days)
+        item["gmail_url"] = f"https://mail.google.com/mail/u/0/#all/{item['thread_id']}"
+        data.waiting.append(item)
+
     # --- FYI skim + counts -----------------------------------------------------------
     fyi = store.messages(since=window_start, category=Category.FYI, limit=200)
     data.fyi_total = len(fyi)
@@ -171,7 +194,7 @@ def build_brief(
 
 def render_brief(config: Config, data: BriefData) -> tuple[str, str, str]:
     """Return (subject, html, text)."""
-    ctx = {"b": data, "config": config, "categories": CATEGORY_ORDER}
+    ctx = {"b": data, "config": config, "categories": CATEGORY_ORDER, "fyi_label": config.label_for(Category.FYI)}
     return data.subject, render("brief.html.j2", config, **ctx), render("brief.txt.j2", config, **ctx)
 
 

@@ -30,6 +30,33 @@
 </td></tr>
 {% endmacro %}
 
+{% if b.security %}
+{{ section("Security alerts", b.security|length) }}
+<tr><td style="padding:0 28px;">
+  <div style="font-size:13px;color:#b42318;margin:8px 0 2px 0;">If you don't recognize one, change that account's password. Open the account directly, not through links in the email.</div>
+  {% for m in b.security %}
+  <div style="margin:8px 0;font-size:14px;line-height:1.45;">
+    <a href="{{ m.gmail_url }}" style="color:#1d2433;font-weight:600;text-decoration:none;">{{ m.subject or '(no subject)' }}</a>
+    <span style="color:#667085;"> - {{ name_or_addr(m) }} · {{ localtime(m.date) }}</span>
+  </div>
+  {% endfor %}
+</td></tr>
+{% endif %}
+
+{% if b.support %}
+{{ section("Support inbox", b.support|length) }}
+<tr><td style="padding:0 28px;">
+  {% for i in b.support %}
+  <div style="margin:8px 0;font-size:14px;line-height:1.45;">
+    <span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#eaecf0;color:#344054;">{{ i.site }}</span>
+    {% if i.overdue %}<span style="display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;background:#fee4e2;color:#b42318;">Overdue</span>{% endif %}
+    <a href="{{ i.gmail_url }}" style="color:#1d2433;font-weight:600;text-decoration:none;">{{ i.subject or '(no subject)' }}</a>
+    <span style="color:#667085;"> - {{ i.sender_name or i.sender }} · {{ localtime(i.received_at) }}</span>
+  </div>
+  {% endfor %}
+</td></tr>
+{% endif %}
+
 {% if b.needs_reply %}
 {{ section("Waiting on your reply", b.needs_reply|length) }}
 <tr><td style="padding:0 28px;">
@@ -58,6 +85,19 @@
     {% if m.summary %}<div style="color:#475467;">{{ m.summary }}</div>{% endif %}
   </div>
   {% endfor %}
+</td></tr>
+{% endif %}
+
+{% if b.waiting %}
+{{ section("Waiting on others", b.waiting|length) }}
+<tr><td style="padding:0 28px;">
+  {% for i in b.waiting %}
+  <div style="margin:8px 0;font-size:14px;line-height:1.45;">
+    <a href="{{ i.gmail_url }}" style="color:#1d2433;font-weight:600;text-decoration:none;">{{ i.subject or '(no subject)' }}</a>
+    <span style="color:#667085;"> - to {{ i.recipient }} · {{ i.days }} day{{ 's' if i.days != 1 }} ago</span>
+  </div>
+  {% endfor %}
+  <div style="font-size:12px;color:#667085;">Take the "{{ config.waiting_label }}" label off in Gmail to stop tracking one.</div>
 </td></tr>
 {% endif %}
 
@@ -112,7 +152,7 @@
     <a href="{{ m.gmail_url }}" style="color:#1d2433;font-weight:600;text-decoration:none;">{{ name_or_addr(m) }}</a>: {{ m.summary or m.subject }}
   </div>
   {% endfor %}
-  {% if b.fyi_total > b.fyi|length %}<div style="font-size:13px;color:#667085;">+ {{ b.fyi_total - b.fyi|length }} more under the {{ config.labels.prefix }}/FYI label.</div>{% endif %}
+  {% if b.fyi_total > b.fyi|length %}<div style="font-size:13px;color:#667085;">+ {{ b.fyi_total - b.fyi|length }} more under the {{ fyi_label }} label.</div>{% endif %}
 </td></tr>
 {% endif %}
 
@@ -123,7 +163,7 @@
       {% for c in categories %}{{ cat_title(c) }} <strong style="color:#344054;">{{ b.counts.get(c.value, 0) }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}
       {% if b.archived %} · archived {{ b.archived }}{% endif %}{% if b.drafted %} · drafts {{ b.drafted }}{% endif %}
       <br>AI spend this month: {{ money(b.spend_month) }} of {{ money(b.budget) }}.
-      Wrong label? Move the message to the right <em>{{ config.labels.prefix }}/…</em> label in Gmail and inboxish learns the sender.
+      Wrong label? Move the message to the right label in Gmail and inboxish learns the sender.
     </td></tr>
   </table>
 </td></tr>

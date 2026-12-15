@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Support{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Support inbox</h1>
+    <p class="muted">Mail to {% for s in config.support %}<strong>{{ s.name }}</strong>{% if not loop.last %}, {% endif %}{% endfor %} that you haven't answered yet, oldest overdue first. Replying in the conversation, or marking it Handled, takes it off the list. Reply drafts for these use each site's FAQ and signature from your config.</p>
+  </div>
+</div>
+{% include "_action_tabs.html" %}
+{% if not config.support %}
+<div class="msg-list">{{ ui.empty("No support sites set up", "Add a support: section to your config with your support addresses.") }}</div>
+{% elif rows %}
+<ol class="msg-list">
+  {% for r in rows %}
+  <li class="msg">
+    <div>
+      <div class="msg-top">
+        <span class="tag-pill">{{ r.site }}</span>
+        {% if r.overdue %}<span class="badge overdue">Overdue · {{ r.hours }}h</span>{% else %}<span class="muted small">{{ r.hours }}h ago</span>{% endif %}
+        <time datetime="{{ r.received_at.isoformat() }}">{{ r.received_at | localdt }}</time>
+      </div>
+      <a class="subject" href="{{ r.gmail_url }}" target="_blank" rel="noopener noreferrer">{{ r.subject or '(no subject)' }}<span class="ext" aria-hidden="true">↗</span><span class="sr-only"> (opens Gmail in a new tab)</span></a>
+      <div class="from">{% if r.sender_name %}<b>{{ r.sender_name }}</b> &lt;{{ r.sender }}&gt;{% else %}<b>{{ r.sender or '' }}</b>{% endif %}</div>
+      {% if r.summary %}<p class="summary">{{ r.summary }}</p>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<div class="msg-list">{{ ui.empty("All caught up", "No unanswered support mail.") }}</div>
+{% endif %}
+{% if answered %}
+<h2 style="margin-top: 24px">Answered this week</h2>
+<ul class="plain-list">
+  {% for r in answered %}<li><span class="tag-pill">{{ r.site }}</span> <a href="{{ r.gmail_url }}" target="_blank" rel="noopener noreferrer">{{ r.subject or '(no subject)' }}</a> <span class="muted small">{{ r.sender_name or r.sender or '' }}</span></li>{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

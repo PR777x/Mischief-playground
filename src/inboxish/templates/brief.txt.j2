@@ -3,6 +3,22 @@
 {% if b.is_quiet %}
 Nothing needs you right now.
 {% endif %}
+{% if b.security %}
+SECURITY ALERTS ({{ b.security|length }}) - if you don't recognize one, change that password
+{% for m in b.security %}
+- {{ m.subject or '(no subject)' }} - {{ name_or_addr(m) }}, {{ localtime(m.date) }}
+  {{ m.gmail_url }}
+{% endfor %}
+
+{% endif %}
+{% if b.support %}
+SUPPORT INBOX ({{ b.support|length }} open)
+{% for i in b.support %}
+- [{{ i.site }}]{% if i.overdue %} OVERDUE{% endif %} {{ i.subject or '(no subject)' }} - {{ i.sender_name or i.sender }}, {{ localtime(i.received_at) }}
+  {{ i.gmail_url }}
+{% endfor %}
+
+{% endif %}
 {% if b.needs_reply %}
 WAITING ON YOUR REPLY ({{ b.needs_reply|length }})
 {% for m in b.needs_reply %}
@@ -18,6 +34,14 @@ ALSO NEEDS YOU ({{ b.needs_me_other|length }})
 {% for m in b.needs_me_other %}
 - {{ m.subject or '(no subject)' }} - {{ name_or_addr(m) }}{% if m.summary %}: {{ m.summary }}{% endif %}
 
+{% endfor %}
+
+{% endif %}
+{% if b.waiting %}
+WAITING ON OTHERS ({{ b.waiting|length }}) - you asked, no reply yet
+{% for i in b.waiting %}
+- {{ i.subject or '(no subject)' }} - to {{ i.recipient }}, {{ i.days }} days ago
+  {{ i.gmail_url }}
 {% endfor %}
 
 {% endif %}
@@ -56,4 +80,4 @@ FYI SKIM ({{ b.fyi_total }})
 --
 Last {{ config.brief.lookback_hours }}h: {% for c in categories %}{{ cat_title(c) }} {{ b.counts.get(c.value, 0) }}{% if not loop.last %}, {% endif %}{% endfor %}.
 AI spend this month: {{ money(b.spend_month) }} of {{ money(b.budget) }}.
-Wrong label? Move the message to the right {{ config.labels.prefix }}/... label in Gmail and inboxish learns the sender.
+Wrong label? Move the message to the right label in Gmail and inboxish learns the sender.

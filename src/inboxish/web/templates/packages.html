@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Packages{% endblock %}
+{% macro shipment(s) %}
+<li class="msg">
+  <div>
+    <div class="msg-top">
+      <span class="badge pkg-{{ s.status|lower|replace(' ', '-') }}">{{ s.status|capitalize }}</span>
+      {% if s.carrier %}<span class="tag-pill">{{ s.carrier }}</span>{% endif %}
+      {% if s.eta %}<span class="muted small">ETA {{ s.eta }}</span>{% endif %}
+      <time datetime="{{ s.last.date.isoformat() }}">{{ s.last.date | localdt }}</time>
+    </div>
+    <a class="subject" href="{{ s.last.gmail_url }}" target="_blank" rel="noopener noreferrer">{{ s.last.subject or '(no subject)' }}<span class="ext" aria-hidden="true">↗</span><span class="sr-only"> (opens Gmail in a new tab)</span></a>
+    <div class="from"><b>{{ s.merchant }}</b>{% if s.emails > 1 %} <span class="muted small">· {{ s.emails }} emails</span>{% endif %}</div>
+    {% if s.tracking_number %}<div class="small">Tracking {% if s.tracking_link %}<a href="{{ s.tracking_link }}" target="_blank" rel="noopener noreferrer">{{ s.tracking_number }} ↗</a>{% else %}<code>{{ s.tracking_number }}</code>{% endif %}</div>{% endif %}
+  </div>
+</li>
+{% endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Packages</h1>
+    <p class="muted">Shipments from your mail in the last 45 days, newest update first. Tracking links open the carrier's own site.</p>
+  </div>
+</div>
+{% if board.total == 0 %}
+<div class="msg-list">{{ ui.empty("No packages", "Shipping and delivery emails show up here.") }}</div>
+{% else %}
+{% for title, items, note in [("On the way", board.arriving, ""), ("No update lately", board.quiet, "Nothing new in two weeks: probably arrived, but check if one is missing."), ("Delivered", board.delivered, "")] %}
+{% if items %}
+<h2 style="margin-top: 20px">{{ title }} <span class="muted">· {{ items|length }}</span></h2>
+{% if note %}<p class="muted small">{{ note }}</p>{% endif %}
+<ol class="msg-list">{% for s in items %}{{ shipment(s) }}{% endfor %}</ol>
+{% endif %}
+{% endfor %}
+{% endif %}
+{% endblock %}

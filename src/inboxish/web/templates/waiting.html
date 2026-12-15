@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Waiting on others{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Waiting on others</h1>
+    <p class="muted">Emails you sent that ask something and got no reply in {{ config.waiting.after_days }} day{{ 's' if config.waiting.after_days != 1 }}. They carry the <strong>{{ config.waiting_label }}</strong> label in Gmail. A reply, or a follow-up from you, takes them off this list.{% if pending %} {{ pending }} more sent recently are being watched.{% endif %}</p>
+  </div>
+</div>
+{% include "_action_tabs.html" %}
+{% if not config.waiting.enabled %}
+<div class="msg-list">{{ ui.empty("Turned off", "Set waiting: enabled: true in your config to track replies.") }}</div>
+{% elif rows %}
+<ol class="msg-list">
+  {% for r in rows %}
+  <li class="msg">
+    <div>
+      <div class="msg-top">
+        <span class="badge cat-waiting">{{ r.days }} day{{ 's' if r.days != 1 }}</span>
+        <time datetime="{{ r.sent_at.isoformat() }}">{{ r.sent_at | localdt }}</time>
+      </div>
+      <a class="subject" href="{{ r.gmail_url }}" target="_blank" rel="noopener noreferrer">{{ r.subject or '(no subject)' }}<span class="ext" aria-hidden="true">↗</span><span class="sr-only"> (opens Gmail in a new tab)</span></a>
+      <div class="from">to <b>{{ r.recipient }}</b></div>
+    </div>
+    {% if not read_only %}
+    <form method="post" action="/waiting/stop">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="msg" value="{{ r.message_id }}">
+      <button class="small secondary" type="submit">Stop waiting</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+<p class="muted small" style="margin-top: 10px">Taking the <strong>{{ config.waiting_label }}</strong> label off in Gmail does the same as Stop waiting.</p>
+{% else %}
+<div class="msg-list">{{ ui.empty("Nobody owes you a reply", "Sent emails that ask something show up here if nobody answers within " ~ config.waiting.after_days ~ " days.") }}</div>
+{% endif %}
+{% endblock %}

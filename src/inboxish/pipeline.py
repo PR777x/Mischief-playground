@@ -7,6 +7,7 @@ carrying an inboxish label is never re-processed.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -142,7 +143,12 @@ class Pipeline:
                     body += "\nNot from a known security sender: check it's genuine before clicking anything."
                 self.notifier.push(Push("security", email.id, f"Security alert from {who}", body,
                                         click=self._gmail_link(email), priority=4, tags="lock"), now)
-        if site is not None and cls.category in (Category.NEEDS_ME, Category.HISTORICAL):
+        automated = bool(email.list_unsubscribe) or email.header("auto-submitted").lower() not in ("", "no") \
+            or bool(re.match(r"(no-?reply|do-?not-?reply|notifications?|mailer-daemon)", email.sender, re.I))
+        # A customer asking about an order can look like a receipt: only skip automated ones.
+        if site is not None and cls.category not in (Category.JUNK, Category.NEWSLETTER) and not (
+            cls.category == Category.RECEIPT and automated
+        ):
             self.store.add_support(email.id, email.thread_id, site.name, email.date, now)
             if fresh and cfg.alerts.support_new:
                 self.notifier.push(Push("support_new", email.id, f"New {site.name} support email",

@@ -1,0 +1,7 @@
+<div class="filters">
+  <nav class="chips" aria-label="Show">
+    <a class="chip" href="/actions">Waiting on you</a>
+    <a class="chip" href="/waiting"{% if path == '/waiting' %} aria-current="true"{% endif %}>Waiting on others <span class="n">{{ side.waiting }}</span></a>
+    {% if config.support %}<a class="chip" href="/support"{% if path == '/support' %} aria-current="true"{% endif %}>Support <span class="n">{{ side.support }}</span></a>{% endif %}
+  </nav>
+</div>

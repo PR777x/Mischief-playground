@@ -159,3 +159,28 @@ def test_digest_without_llm_still_works(config, store):
     d = build_digest(config, store, None, NOW)
     assert d.total == 1 and d.highlights == []
     render_digest(config, d)
+
+
+def test_brief_security_support_and_waiting_sections(store, mail):
+    from inboxish.pipeline import Pipeline
+    from inboxish.waiting import track_waiting
+
+    c = Config.model_validate({"timezone": "America/New_York",
+                               "support": [{"name": "Shop", "addresses": ["help@shop.example"]}],
+                               "labels": {"prefix": ""}})
+    mail.add(make_email(sender="no-reply@accounts.google.com", subject="Security alert: new sign-in", hours_ago=2))
+    mail.add(make_email(sender="buyer@x.example", subject="Order question", body="Where is it?",
+                        to=["help@shop.example"], hours_ago=30))
+    s = make_email(sender=ME, subject="Contract", body="Can you sign it?", hours_ago=24 * 4, to=["jane@acme.example"])
+    s.labels = ["SENT"]
+    mail.add(s)
+    Pipeline(c, store, mail, FakeLLM(c), now=NOW).run_triage()
+    track_waiting(mail, store, c, NOW)
+    data = build_brief(c, store, mail, None, NOW)
+    assert [m.subject for m in data.security] == ["Security alert: new sign-in"]
+    assert data.support and data.support[0]["overdue"] is True
+    assert data.waiting and data.waiting[0]["subject"] == "Contract"
+    subject, html, text = render_brief(c, data)
+    for needle in ("SECURITY ALERTS", "SUPPORT INBOX", "OVERDUE", "WAITING ON OTHERS"):
+        assert needle in text
+    assert "Security alerts" in html and "Waiting on others" in html and "/FYI" not in html

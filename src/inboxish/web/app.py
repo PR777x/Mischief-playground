@@ -54,9 +54,12 @@ from ..insights import (
 )
 from ..insights import parse_list_unsubscribe as _parse_unsub
 from ..models import CATEGORY_ORDER, Category
+from ..packages import build_board
 from ..providers.base import MailProvider
 from ..store import Store, utcnow
+from ..support import is_overdue
 from ..unsub import UnsubscribeError, one_click_unsubscribe
+from ..waiting import stop_waiting
 
 HERE = Path(__file__).resolve().parent
 PAGE_SIZE = 50
@@ -73,6 +76,7 @@ READ_ONLY_BANNER = (
 NAV = [
     ("/", "Overview"),
     ("/actions", "Action items"),
+    ("/packages", "Packages"),
     ("/messages", "Decisions"),
     ("/drafts", "Drafts"),
     ("/rules", "Rules"),
@@ -814,7 +818,8 @@ def create_app(
         rows = store.action_threads(ACTION_VIEWS[view], limit=300)
         counts = {k: len(store.action_threads(v, limit=100_000)) for k, v in ACTION_VIEWS.items()}
         sizes = {m.thread_id: len(store.thread_messages(m.thread_id)) for m in rows}
-        return render(request, "actions.html", rows=rows, view=view, counts=counts, sizes=sizes, handled=Category.HANDLED)
+        return render(request, "actions.html", rows=rows, view=view, counts=counts, sizes=sizes, handled=Category.HANDLED,
+                      side=_side_counts())
 
     async def _thread_ids(request: Request) -> list[str]:
         form = await request.form()
@@ -860,6 +865,55 @@ def create_app(
         except Exception as e:  # noqa: BLE001
             return redirect(back, None, _gmail_error(e), "error")
         return redirect(back, None, f"Reopened {n} conversation(s); they're back in your Inbox.")
+
+    def _side_counts() -> dict[str, int]:
+        return {"waiting": len(store.sent_items(("waiting",), limit=100_000)),
+                "support": len(store.support_items(("open",), limit=100_000))}
+
+    @app.get("/waiting", response_class=HTMLResponse)
+    async def waiting_page(request: Request) -> HTMLResponse:
+        now = utcnow()
+        rows = store.sent_items(("waiting",), limit=300)
+        for r in rows:
+            r["days"] = max(0, (now - r["sent_at"]).days)
+            r["gmail_url"] = f"https://mail.google.com/mail/u/0/#all/{r['thread_id']}"
+        pending = len(store.sent_items(("pending",), limit=100_000))
+        return render(request, "waiting.html", rows=rows, pending=pending, side=_side_counts())
+
+    @app.post("/waiting/stop")
+    async def waiting_stop(request: Request):
+        form = await form_or_403(request)
+        if isinstance(form, HTMLResponse):
+            return form
+        mid = form.get("msg", "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", mid):
+            return redirect("/waiting", None, "Unknown message.", "error")
+        if mail is None:
+            return redirect("/waiting", None, "This needs Gmail access (read-only copy).", "error")
+        try:
+            ok = stop_waiting(mail, store, config, mid, utcnow())
+        except Exception as e:  # noqa: BLE001
+            return redirect("/waiting", None, _gmail_error(e), "error")
+        return redirect("/waiting", None, "Stopped waiting on that one." if ok else "It wasn't being tracked.",
+                        "ok" if ok else "error")
+
+    @app.get("/support", response_class=HTMLResponse)
+    async def support_page(request: Request) -> HTMLResponse:
+        now = utcnow()
+        rows = store.support_items(("open",), limit=300)
+        for r in rows:
+            r["overdue"] = is_overdue(r, config, now)
+            r["hours"] = int((now - r["received_at"]).total_seconds() // 3600)
+            r["gmail_url"] = f"https://mail.google.com/mail/u/0/#all/{r['thread_id']}"
+        rows.sort(key=lambda r: (not r["overdue"], r["received_at"]))
+        answered = store.support_items(("answered",), since=now - timedelta(days=7), limit=100)
+        for r in answered:
+            r["gmail_url"] = f"https://mail.google.com/mail/u/0/#all/{r['thread_id']}"
+        return render(request, "support.html", rows=rows, answered=answered, side=_side_counts())
+
+    @app.get("/packages", response_class=HTMLResponse)
+    async def packages_page(request: Request) -> HTMLResponse:
+        return render(request, "packages.html", board=build_board(store, utcnow()))
 
     @app.get("/runs", response_class=HTMLResponse)
     async def runs_page(request: Request) -> HTMLResponse:
