@@ -111,6 +111,30 @@ CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Push notifications already sent (and other once-only marks), so nothing
+-- is pushed twice: kind ("security", "support_new", ...) + key (message id).
+CREATE TABLE IF NOT EXISTS notifications (
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (kind, key)
+);
+
+-- Mail you sent, for "Waiting on" tracking. state: pending (not due yet or
+-- not a question), waiting (labeled), replied, superseded (you wrote again),
+-- dismissed (you took the label off), ignored (doesn't need an answer).
+CREATE TABLE IF NOT EXISTS sent_tracking (
+    message_id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    recipient TEXT NOT NULL DEFAULT '',
+    recipient_name TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    sent_at TEXT NOT NULL,
+    state TEXT NOT NULL,
+    state_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sent_state ON sent_tracking(state);
 """
 
 
@@ -254,6 +278,65 @@ class Store:
                 "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, value),
             )
+
+    # ---- notifications ------------------------------------------------------
+    def was_notified(self, kind: str, key: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM notifications WHERE kind=? AND key=?", (kind, key)).fetchone() is not None
+
+    def mark_notified(self, kind: str, key: str, when: datetime | None = None) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO notifications(kind,key,at) VALUES(?,?,?)", (kind, key, _iso(when or utcnow()))
+            )
+
+    def notified_since(self, kind: str, since: datetime) -> list[str]:
+        rows = self.conn.execute("SELECT key FROM notifications WHERE kind=? AND at>=? ORDER BY at DESC", (kind, _iso(since)))
+        return [r["key"] for r in rows]
+
+    # ---- sent mail ("Waiting on") ------------------------------------------
+    def sent_known(self) -> set[str]:
+        return {r["message_id"] for r in self.conn.execute("SELECT message_id FROM sent_tracking")}
+
+    def add_sent(
+        self, msg_id: str, thread_id: str, recipient: str, recipient_name: str, subject: str, sent_at: datetime,
+        state: str, now: datetime | None = None,
+    ) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO sent_tracking(message_id,thread_id,recipient,recipient_name,subject,sent_at,state,state_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (msg_id, thread_id, recipient, recipient_name, subject, _iso(sent_at), state, _iso(now or utcnow())),
+            )
+
+    def set_sent_state(self, msg_id: str, state: str, now: datetime | None = None) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE sent_tracking SET state=?, state_at=? WHERE message_id=?", (state, _iso(now or utcnow()), msg_id))
+
+    def sent_items(self, states: tuple[str, ...], sent_before: datetime | None = None, limit: int = 500) -> list[dict]:
+        marks = ",".join("?" for _ in states)
+        q = f"SELECT * FROM sent_tracking WHERE state IN ({marks})"
+        args: list = list(states)
+        if sent_before is not None:
+            q += " AND sent_at <= ?"
+            args.append(_iso(sent_before))
+        q += " ORDER BY sent_at DESC LIMIT ?"
+        args.append(limit)
+        out = []
+        for r in self.conn.execute(q, args):
+            d = dict(r)
+            d["sent_at"] = datetime.fromisoformat(d["sent_at"])
+            d["state_at"] = datetime.fromisoformat(d["state_at"])
+            out.append(d)
+        return out
+
+    def sent_item(self, msg_id: str) -> dict | None:
+        r = self.conn.execute("SELECT * FROM sent_tracking WHERE message_id=?", (msg_id,)).fetchone()
+        if r is None:
+            return None
+        d = dict(r)
+        d["sent_at"] = datetime.fromisoformat(d["sent_at"])
+        d["state_at"] = datetime.fromisoformat(d["state_at"])
+        return d
 
     # ---- messages ---------------------------------------------------------
     def has_message(self, msg_id: str) -> bool:

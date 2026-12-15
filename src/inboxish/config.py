@@ -57,6 +57,7 @@ DEFAULT_LABEL_COLORS: dict[str, tuple[str, str]] = {
     "needs me": ("#fb4c2f", "#ffffff"),
     "historical action": ("#cc3a21", "#ffffff"),
     "handled": ("#0b804b", "#ffffff"),
+    "waiting on": ("#ffbc6b", "#000000"),
     "fyi": ("#4a86e8", "#ffffff"),
     "newsletter": ("#fad165", "#000000"),
     "receipt": ("#16a766", "#ffffff"),
@@ -438,6 +439,84 @@ class WeeklyArchiveConfig(BaseModel):
         return self
 
 
+class NotifyConfig(BaseModel):
+    """Phone push notifications through ntfy (free app: ntfy.sh). Pick a long,
+    random topic name: anyone who knows it can read the topic. Keep it in your
+    private config, never in a public file."""
+
+    ntfy_topic: str = ""
+    ntfy_server: str = "https://ntfy.sh"
+    # Put the email's subject in the push. Off: just the sender and the kind of alert.
+    include_subject: bool = True
+
+    @field_validator("ntfy_topic", mode="before")
+    @classmethod
+    def _topic(cls, v):
+        t = str(v or "").strip()
+        if t and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t):
+            raise ValueError("ntfy_topic may only use letters, digits, - and _ (64 at most)")
+        return t
+
+    @field_validator("ntfy_server", mode="before")
+    @classmethod
+    def _server(cls, v):
+        s = str(v or "https://ntfy.sh").strip().rstrip("/")
+        if not s.startswith("https://"):
+            raise ValueError("ntfy_server must start with https://")
+        return s
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.ntfy_topic)
+
+
+class AlertsConfig(BaseModel):
+    # Push (and list in the brief) security emails: new sign-ins, password
+    # changes, unusual activity. One-time codes you asked for aren't pushed.
+    security: bool = True
+    # Mail with these tags counts as a security alert too.
+    security_tags: list[str] = Field(default_factory=lambda: ["Account Security"])
+    # Push when a new support email arrives, and when one goes unanswered too long.
+    support_new: bool = True
+    support_overdue: bool = True
+    # Push Needs me mail from VIP senders.
+    vip: bool = False
+
+
+class WaitingConfig(BaseModel):
+    """Track mail you sent that hasn't been answered: after ``after_days`` it
+    gets the "Waiting on" label and shows in your brief and dashboard."""
+
+    enabled: bool = True
+    after_days: int = Field(default=3, ge=1)
+    window_days: int = Field(default=30, ge=2)  # how far back sent mail is tracked
+    # Only track sent mail that asks something (a question, "let me know", ...).
+    only_questions: bool = True
+
+
+class SupportSite(BaseModel):
+    """A site whose support mail you answer: e.g. support@yoursite.com."""
+
+    name: str
+    addresses: list[str] = Field(default_factory=list)
+    tag: str = ""  # the tag its mail gets (defaults to the site name)
+    reply_within_hours: int = Field(default=24, ge=1)
+    # Facts for reply drafts: shipping times, return policy, sizing, links...
+    faq: str = ""
+    signature: str = ""
+    # Draft replies from this address (it must be a "Send mail as" address in Gmail).
+    from_address: str = ""
+
+    @field_validator("addresses", mode="before")
+    @classmethod
+    def _addrs(cls, v):
+        return [str(a).strip().lower() for a in (v or []) if str(a).strip()]
+
+    @property
+    def tag_name(self) -> str:
+        return self.tag or self.name
+
+
 class HandledConfig(BaseModel):
     # Marking a conversation Handled (dashboard, or the "Handled" label in
     # Gmail) also archives it. Set false to leave it in your Inbox.
@@ -513,6 +592,10 @@ class Config(BaseModel):
     digest: DigestConfig = Field(default_factory=DigestConfig)
     weekly_archive: WeeklyArchiveConfig = Field(default_factory=WeeklyArchiveConfig)
     handled: HandledConfig = Field(default_factory=HandledConfig)
+    notify: NotifyConfig = Field(default_factory=NotifyConfig)
+    alerts: AlertsConfig = Field(default_factory=AlertsConfig)
+    waiting: WaitingConfig = Field(default_factory=WaitingConfig)
+    support: list[SupportSite] = Field(default_factory=list)
     unsubscribe: UnsubscribeConfig = Field(default_factory=UnsubscribeConfig)
     mute: MuteConfig = Field(default_factory=MuteConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
@@ -582,6 +665,10 @@ class Config(BaseModel):
         return self.labels.full("Mute")
 
     @property
+    def waiting_label(self) -> str:
+        return self.labels.full("Waiting on")
+
+    @property
     def keep_label(self) -> str:
         return self.labels.full("Keep")
 
@@ -601,7 +688,7 @@ class Config(BaseModel):
     @property
     def short_label_names(self) -> list[str]:
         """Every inboxish label's name without the prefix."""
-        return [c.title for c in Category] + [t.name for t in self.active_tags] + ["Brief", "Drafted", "Mute", "Keep"]
+        return [c.title for c in Category] + [t.name for t in self.active_tags] + ["Brief", "Drafted", "Waiting on", "Mute", "Keep"]
 
     @property
     def all_labels(self) -> list[str]:
@@ -636,7 +723,7 @@ class Config(BaseModel):
         out: dict[str, tuple[str, str]] = {}
         forced: set[str] = set()
         custom = self.labels.custom_colors
-        short = [c.title for c in Category] + ["Brief", "Drafted", "Mute", "Keep"] + [t.name for t in self.active_tags]
+        short = [c.title for c in Category] + ["Brief", "Drafted", "Waiting on", "Mute", "Keep"] + [t.name for t in self.active_tags]
         cycle = 0
         for name in short:
             key = name.lower()
@@ -650,6 +737,16 @@ class Config(BaseModel):
                 out[full] = TAG_COLOR_CYCLE[cycle % len(TAG_COLOR_CYCLE)]
                 cycle += 1
         return out, forced
+
+    def support_site(self, recipients: Iterable[str] = (), tags: Iterable[str] = ()) -> SupportSite | None:
+        """The support site an email belongs to: by the address it was sent to,
+        or by its tag."""
+        to = {r.lower() for r in recipients}
+        tagset = {t.lower() for t in tags}
+        for site in self.support:
+            if to & set(site.addresses) or site.tag_name.lower() in tagset:
+                return site
+        return None
 
     def is_vip(self, sender: str) -> bool:
         s = sender.lower()

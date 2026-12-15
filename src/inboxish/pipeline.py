@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from .alerts import security_alert_kind
 from .classify.rules import classify_by_rules
 from .classify.tags import keyword_tags, merge_tags
 from .cleanup import apply_mute, can_mute, sweep_sender, sync_keeps, sync_mutes
@@ -18,6 +19,7 @@ from .config import Config
 from .extract import extract_package
 from .llm import LLM
 from .models import Category, Classification, Decision, Email, RunStats
+from .notify import Notifier, Push, sender_label
 from .providers._google import describe_error
 from .providers.base import MailProvider
 from .store import Store
@@ -46,6 +48,11 @@ class Pipeline:
     _no_draft: set[str] = field(default_factory=set)  # heuristics saw bulk mail, Claude said "needs me"
     _muted: set[str] = field(default_factory=set)
     _mute_marks: set[str] = field(default_factory=set)
+    notifier: Notifier | None = None
+
+    def __post_init__(self) -> None:
+        if self.notifier is None:
+            self.notifier = Notifier(self.config, self.store, dry_run=self.dry_run)
 
     # ------------------------------------------------------------------ utils
     def _now(self) -> datetime:
@@ -119,6 +126,35 @@ class Pipeline:
             " (dry run)" if self.dry_run else "",
         )
         return stats
+
+    def _notify_new(self, email: Email, cls: Classification, alert: str, site) -> None:
+        """Pushes for new mail: security alerts, support email, VIPs. Mail older
+        than a day (a backfill) is recorded for the brief but never pushed."""
+        cfg, now = self.config, self._now()
+        fresh = email.date >= now - timedelta(days=1)
+        who = sender_label(email.sender_name, email.sender)
+        subject = (email.subject or "(no subject)") if cfg.notify.include_subject else ""
+        if alert:
+            self.store.mark_notified("security_seen", email.id, email.date)
+            if fresh:
+                body = subject or "Open Gmail to read it."
+                if alert == "subject":
+                    body += "\nNot from a known security sender: check it's genuine before clicking anything."
+                self.notifier.push(Push("security", email.id, f"Security alert from {who}", body,
+                                        click=self._gmail_link(email), priority=4, tags="lock"), now)
+        if site is not None and cls.category in (Category.NEEDS_ME, Category.HISTORICAL):
+            self.store.mark_notified("support_seen", email.id, email.date)
+            if fresh and cfg.alerts.support_new:
+                self.notifier.push(Push("support_new", email.id, f"New {site.name} support email",
+                                        f"From {who}" + (f": {subject}" if subject else ""),
+                                        click=self._gmail_link(email), priority=4, tags="envelope"), now)
+        elif fresh and cfg.alerts.vip and cls.category == Category.NEEDS_ME and cfg.is_vip(email.sender) and not alert:
+            self.notifier.push(Push("vip", email.id, f"{who} needs you", subject or "Open Gmail to read it.",
+                                    click=self._gmail_link(email), priority=3, tags="star"), now)
+
+    @staticmethod
+    def _gmail_link(email: Email) -> str:
+        return f"https://mail.google.com/mail/u/0/#all/{email.thread_id}"
 
     def _rename_labels(self) -> None:
         """After ``labels.prefix`` changes, rename inboxish's existing labels
@@ -385,8 +421,11 @@ class Pipeline:
         cfg = self.config
         label = cfg.label_for(cls.category)
         muted = email.sender in self._muted
-        archive = muted or (
-            (cfg.triage.should_archive(cls.category) or (cls.category not in (Category.NEEDS_ME, Category.HISTORICAL) and cfg.archive_tag(cls.tags)))
+        alert = security_alert_kind(email, cls.tags, cfg)
+        site = cfg.support_site(email.recipients, cls.tags)
+        archive = (muted and not alert) or (
+            not alert
+            and (cfg.triage.should_archive(cls.category) or (cls.category not in (Category.NEEDS_ME, Category.HISTORICAL) and cfg.archive_tag(cls.tags)))
             and cls.confidence >= cfg.triage.min_confidence_to_archive
             and cls.source not in ("fallback",)
             and not cls.needs_reply
@@ -404,6 +443,7 @@ class Pipeline:
                 apply_mute(self.mail, cfg, email.id, keep_ids=self._mute_marks)
         if not self.dry_run:
             self.store.save_decision(email, cls, archived=archive)
+            self._notify_new(email, cls, alert, site)
         self.decisions.append(Decision(email, cls, labels_added=add, archived=archive))
         stats.processed += 1
         stats.count(cls.category)
