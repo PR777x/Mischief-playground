@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Action items{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Action items</h1>
+    <p class="muted">Conversations waiting on you. When one is done, mark it <strong>Handled</strong>: the whole conversation gets the Handled label instead of Needs me / Historical Action{% if config.handled.archive %} and leaves your Inbox{% endif %}.</p>
+  </div>
+</div>
+
+<div class="filters">
+  <nav class="chips" aria-label="Show">
+    {% for key, title in [('open', 'Open'), ('needs_me', 'Needs me'), ('historical', 'Historical Action'), ('handled', 'Handled')] %}
+    <a class="chip{% if key not in ('open',) %} cat-{{ key }}{% endif %}" href="/actions?view={{ key }}"{% if view == key %} aria-current="true"{% endif %}>{% if key != 'open' %}<span class="swatch" aria-hidden="true"></span>{% endif %}{{ title }} <span class="n">{{ counts[key] }}</span></a>
+    {% endfor %}
+  </nav>
+</div>
+
+{% if rows %}
+<form method="post" action="{% if view == 'handled' %}/actions/reopen{% else %}/actions/handled{% endif %}" class="actions-form">
+  {{ ui.csrf_field() }}
+  <input type="hidden" name="view" value="{{ view }}">
+  {% if not read_only %}
+  <div class="bulk">
+    <label><input type="checkbox" id="all" aria-label="Select all"> Select all</label>
+    <button type="submit" class="{% if view == 'handled' %}secondary{% endif %}">{% if view == 'handled' %}Reopen selected{% else %}Mark selected Handled{% endif %}</button>
+  </div>
+  {% endif %}
+  <ol class="msg-list">
+    {% for m in rows %}
+    <li class="msg">
+      {% if not read_only %}<input class="pick" type="checkbox" name="thread" value="{{ m.thread_id }}" aria-label="Select {{ m.subject or 'conversation' }}">{% endif %}
+      <div>
+        <div class="msg-top">
+          {{ ui.badge(m.effective_category.value) }}
+          {% for t in m.tags %}<span class="tag-pill">#&nbsp;{{ t }}</span>{% endfor %}
+          {% if sizes[m.thread_id] > 1 %}<span class="muted small">{{ sizes[m.thread_id] }} emails in this conversation</span>{% endif %}
+          <time datetime="{{ m.date.isoformat() }}">{{ m.date | localdt }}</time>
+        </div>
+        <a class="subject" href="{{ m.gmail_url }}" target="_blank" rel="noopener noreferrer">{{ m.subject or '(no subject)' }}<span class="ext" aria-hidden="true">↗</span><span class="sr-only"> (opens Gmail in a new tab)</span></a>
+        <div class="from">{% if m.sender_name %}<b>{{ m.sender_name }}</b> &lt;{{ m.sender }}&gt;{% else %}<b>{{ m.sender }}</b>{% endif %}</div>
+        {% if m.summary %}<p class="summary">{{ m.summary }}</p>{% endif %}
+      </div>
+      {% if not read_only %}
+      <button class="small{% if view == 'handled' %} secondary{% endif %}" type="submit" name="one" value="{{ m.thread_id }}">{% if view == 'handled' %}Reopen{% else %}Handled{% endif %}</button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</form>
+<p class="muted small" style="margin-top: 10px">
+  You can also put the <strong>{{ config.label_for(handled) }}</strong> label on a conversation in Gmail (on your phone too); the next run closes it out the same way.
+  {% if read_only %}Marking Handled needs the dashboard to be connected to Gmail.{% endif %}
+</p>
+<script>
+  (function () {
+    var all = document.getElementById('all');
+    if (!all) return;
+    all.addEventListener('change', function () {
+      document.querySelectorAll('input.pick').forEach(function (b) { b.checked = all.checked; });
+    });
+  })();
+</script>
+{% else %}
+<div class="msg-list">
+  {% if view == 'handled' %}
+  {{ ui.empty("Nothing handled yet", "Conversations you mark Handled show up here, so you can reopen one if needed.") }}
+  {% else %}
+  {{ ui.empty("All clear", "Nothing is waiting on you.") }}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

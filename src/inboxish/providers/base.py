@@ -43,6 +43,9 @@ class MailProvider(Protocol):
     def modify(self, msg_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
         """Add/remove labels by NAME. 'INBOX' and 'UNREAD' are valid system label names."""
 
+    def modify_thread(self, thread_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
+        """Add/remove labels by NAME on every message of a conversation."""
+
     def search_ids(self, query: str, max_results: int = 500) -> list[str]:
         """IDs matching a Gmail search such as ``in:inbox from:x@y.com``, newest first (Trash and Spam excluded)."""
 

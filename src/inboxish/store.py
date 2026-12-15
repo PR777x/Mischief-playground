@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
 CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category);
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender);
+CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id);
 
 CREATE TABLE IF NOT EXISTS learned_rules (
     key TEXT PRIMARY KEY,          -- "sender:jane@x.com" or "domain:x.com"
@@ -449,8 +450,9 @@ class Store:
                 "INSERT INTO corrections(message_id,sender,from_category,to_category,source,at) VALUES(?,?,?,?,?,?)",
                 (msg_id, m.sender, m.effective_category.value, to_category.value, source, _iso(utcnow())),
             )
-        if Category.HISTORICAL not in (m.effective_category, to_category):
-            # "Historical Action" is about an email's age, not its sender: nothing to learn.
+        if not {Category.HISTORICAL, Category.HANDLED} & {m.effective_category, to_category}:
+            # "Historical Action" is about an email's age and "Handled" about what
+            # you did with it, not about its sender: nothing to learn.
             self.learn_from_correction(m.sender, to_category, source)
         return True
 
@@ -463,6 +465,29 @@ class Store:
             (Category.NEEDS_ME.value, Category.HISTORICAL.value, _iso(cutoff), limit),
         )
         return [r["id"] for r in rows]
+
+    def thread_messages(self, thread_id: str) -> list[StoredMessage]:
+        rows = self.conn.execute("SELECT * FROM messages WHERE thread_id=? ORDER BY date", (thread_id,))
+        return [_row_to_msg(r) for r in rows]
+
+    def action_threads(self, categories: tuple[Category, ...], limit: int = 500) -> list[StoredMessage]:
+        """One message per thread that has mail in ``categories`` (by effective
+        category): the newest such message, newest first."""
+        marks = ",".join("?" for _ in categories)
+        rows = self.conn.execute(
+            f"SELECT * FROM messages WHERE COALESCE(corrected_to, category) IN ({marks}) ORDER BY date DESC",
+            tuple(c.value for c in categories),
+        )
+        out: list[StoredMessage] = []
+        seen: set[str] = set()
+        for r in rows:
+            if r["thread_id"] in seen:
+                continue
+            seen.add(r["thread_id"])
+            out.append(_row_to_msg(r))
+            if len(out) >= limit:
+                break
+        return out
 
     def move_to_historical(self, msg_id: str) -> None:
         with self.tx() as c:

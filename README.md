@@ -40,6 +40,9 @@ Calendar APIs, and typically **$1-5/month** of Claude usage with a hard cap you 
 - **Weekly digest:** newsletters grouped by sender, AI "worth your time" highlights,
   and "cut your inbox by ~N emails a month": your noisiest senders, ranked by how
   often you actually open them, with Unsubscribe and Clear out links.
+- **Handled:** the dashboard's Action items page lists Needs me and Historical Action
+  conversations; mark one Handled (or put the Handled label on it in Gmail) and the whole
+  conversation is closed out: labeled Handled and archived. Reopen it any time.
 - **Weekly archive:** once a week, mail with the labels you pick that arrived 3-10 days ago
   leaves the Inbox (it stays under its label), so you still see it for a few days first.
 - **Mute:** put the `Inboxish/Mute` label on any email (works in the Gmail app) and

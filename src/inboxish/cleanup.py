@@ -250,3 +250,43 @@ def weekly_archive(mail: MailProvider, config: Config, dry_run: bool = False) ->
         log.warning("weekly archive: %d label name(s) in the config don't match a category or tag", unknown)
     log.info("weekly archive: %s %d email(s)", "would archive" if dry_run else "archived", archived)
     return archived
+
+
+def mark_handled(mail: MailProvider, store: Store, config: Config, thread_ids: list[str]) -> int:
+    """Close out whole conversations: every message gets the Handled label
+    instead of Needs me / Historical Action (and leaves the Inbox, unless
+    ``handled.archive`` is off). Returns how many conversations."""
+    from .models import Category
+
+    handled = config.label_for(Category.HANDLED)
+    remove = [config.label_for(Category.NEEDS_ME), config.label_for(Category.HISTORICAL)]
+    if config.handled.archive:
+        remove.append("INBOX")
+    mail.ensure_labels([handled])
+    done = 0
+    for tid in dict.fromkeys(thread_ids):
+        mail.modify_thread(tid, add=[handled], remove=remove)
+        for m in store.thread_messages(tid):
+            if m.effective_category in (Category.NEEDS_ME, Category.HISTORICAL):
+                store.record_correction(m.id, Category.HANDLED, source="dashboard")
+        done += 1
+    return done
+
+
+def reopen_handled(mail: MailProvider, store: Store, config: Config, thread_ids: list[str]) -> int:
+    """Undo Handled: the conversation goes back to the Inbox and each message
+    back to Needs me or Historical Action, whichever it was."""
+    from .models import Category
+
+    handled = config.label_for(Category.HANDLED)
+    done = 0
+    for tid in dict.fromkeys(thread_ids):
+        mail.modify_thread(tid, add=["INBOX"], remove=[handled])
+        for m in store.thread_messages(tid):
+            if m.effective_category != Category.HANDLED:
+                continue
+            back = m.category if m.category in (Category.NEEDS_ME, Category.HISTORICAL) else Category.NEEDS_ME
+            mail.modify(m.id, add=[config.label_for(back)])
+            store.record_correction(m.id, back, source="dashboard")
+        done += 1
+    return done

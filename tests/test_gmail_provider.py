@@ -550,3 +550,11 @@ def test_list_ids_with_label_window_and_inbox_only() -> None:
     call = svc.calls_to("messages.list")[-1]
     assert call["labelIds"] == ["L9", "INBOX"]
     assert "newer_than:10d" in call["q"] and "older_than:3d" in call["q"]
+
+
+def test_modify_thread() -> None:
+    p, svc, _ = make_provider()
+    svc.add_user_label("Handled", "L7")
+    p.modify_thread("T1", add=["Handled"], remove=["INBOX"])
+    call = svc.calls_to("threads.modify")[-1]
+    assert call["id"] == "T1" and call["body"] == {"addLabelIds": ["L7"], "removeLabelIds": ["INBOX"]}

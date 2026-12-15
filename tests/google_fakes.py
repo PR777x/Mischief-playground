@@ -149,6 +149,9 @@ class FakeGmailService(FakeService):
         msg["labelIds"] = labels
         return {"id": id, "labelIds": labels}
 
+    def h_threads_modify(self, userId: str, id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return {"id": id}
+
     def h_messages_send(self, userId: str, body: dict[str, Any]) -> dict[str, Any]:
         self._n += 1
         mid = f"sent{self._n}"

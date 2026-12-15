@@ -525,6 +525,19 @@ class GmailProvider:
         self._exec(self._users.messages().modify(userId="me", id=msg_id, body=body))
         log.debug("modified %s: +%s -%s", msg_id, add or [], remove or [])
 
+    def modify_thread(self, thread_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
+        add_ids: list[str] = []
+        for name in add or []:
+            lid = self._label_id(name)
+            if lid is None:
+                raise KeyError(f"label {name!r} does not exist (call ensure_labels first)")
+            add_ids.append(lid)
+        remove_ids = [lid for lid in (self._label_id(n) for n in remove or []) if lid is not None]
+        if not add_ids and not remove_ids:
+            return
+        body = {"addLabelIds": add_ids, "removeLabelIds": remove_ids}
+        self._exec(self._users.threads().modify(userId="me", id=thread_id, body=body))
+
     def trash(self, msg_id: str) -> None:
         self._exec(self._users.messages().trash(userId="me", id=msg_id))
 

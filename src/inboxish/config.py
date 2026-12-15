@@ -56,6 +56,7 @@ GMAIL_LABEL_COLORS = frozenset(
 DEFAULT_LABEL_COLORS: dict[str, tuple[str, str]] = {
     "needs me": ("#fb4c2f", "#ffffff"),
     "historical action": ("#cc3a21", "#ffffff"),
+    "handled": ("#0b804b", "#ffffff"),
     "fyi": ("#4a86e8", "#ffffff"),
     "newsletter": ("#fad165", "#000000"),
     "receipt": ("#16a766", "#ffffff"),
@@ -437,6 +438,12 @@ class WeeklyArchiveConfig(BaseModel):
         return self
 
 
+class HandledConfig(BaseModel):
+    # Marking a conversation Handled (dashboard, or the "Handled" label in
+    # Gmail) also archives it. Set false to leave it in your Inbox.
+    archive: bool = True
+
+
 class UnsubscribeConfig(BaseModel):
     min_messages: int = 3
     window_days: int = 45
@@ -505,6 +512,7 @@ class Config(BaseModel):
     drafts: DraftsConfig = Field(default_factory=DraftsConfig)
     digest: DigestConfig = Field(default_factory=DigestConfig)
     weekly_archive: WeeklyArchiveConfig = Field(default_factory=WeeklyArchiveConfig)
+    handled: HandledConfig = Field(default_factory=HandledConfig)
     unsubscribe: UnsubscribeConfig = Field(default_factory=UnsubscribeConfig)
     mute: MuteConfig = Field(default_factory=MuteConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)

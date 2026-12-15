@@ -212,11 +212,15 @@ class Pipeline:
         for cat in Category:
             # Mail you move back from Historical Action to Needs me is old by
             # definition, so the Needs me label is read further back.
-            days = window
+            days, most = window, 500
             if cat == Category.NEEDS_ME and self.config.triage.needs_me_max_age_days:
                 days = max(window, 3650)
+            if cat in (Category.HISTORICAL, Category.HANDLED):
+                # Old by nature: read back far, so marking (or unmarking) old
+                # mail Handled is noticed.
+                days, most = max(window, 3650), 5000
             try:
-                ids = self.mail.list_ids_with_label(self.config.label_for(cat), days)
+                ids = self.mail.list_ids_with_label(self.config.label_for(cat), days, max_results=most)
             except Exception as e:
                 log.warning("could not read label %s for feedback: %s", cat.value, type(e).__name__)
                 continue
@@ -240,7 +244,9 @@ class Pipeline:
                 continue
             if self.store.record_correction(mid, new_cat, source="gmail"):
                 learned += 1
-                if current in cats and not self.dry_run:
+                if new_cat == Category.HANDLED:
+                    self._tidy_handled(mid)
+                elif current in cats and not self.dry_run:
                     # You added the right label but left ours on: tidy up.
                     try:
                         self.mail.modify(mid, remove=[self.config.label_for(current)])
@@ -249,6 +255,17 @@ class Pipeline:
         if learned:
             log.info("learned from %d label correction(s) made in Gmail", learned)
         return learned
+
+    def _tidy_handled(self, msg_id: str) -> None:
+        """You put Handled on an email in Gmail: take the action labels off
+        (and archive it, if set)."""
+        remove = [self.config.label_for(Category.NEEDS_ME), self.config.label_for(Category.HISTORICAL)]
+        if self.config.handled.archive:
+            remove.append("INBOX")
+        try:
+            self.mail.modify(msg_id, remove=remove)
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not tidy a handled email: %s", describe_error(e))
 
     # ---------------------------------------------------------------- fetch
     def _pending_ids(self) -> list[str]:

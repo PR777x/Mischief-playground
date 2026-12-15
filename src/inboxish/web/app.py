@@ -37,7 +37,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ..cleanup import (
     keep_sender,
+    mark_handled,
     mute_sender,
+    reopen_handled,
     safe_address,
     trash_sender,
     unkeep_sender,
@@ -70,6 +72,7 @@ READ_ONLY_BANNER = (
 
 NAV = [
     ("/", "Overview"),
+    ("/actions", "Action items"),
     ("/messages", "Decisions"),
     ("/drafts", "Drafts"),
     ("/rules", "Rules"),
@@ -795,6 +798,68 @@ def create_app(
             total=total,
             back=f"/senders?days={days}&by={by}",
         )
+
+    ACTION_VIEWS = {
+        "open": (Category.NEEDS_ME, Category.HISTORICAL),
+        "needs_me": (Category.NEEDS_ME,),
+        "historical": (Category.HISTORICAL,),
+        "handled": (Category.HANDLED,),
+    }
+
+    @app.get("/actions", response_class=HTMLResponse)
+    async def actions_page(request: Request) -> HTMLResponse:
+        view = request.query_params.get("view", "open")
+        if view not in ACTION_VIEWS:
+            view = "open"
+        rows = store.action_threads(ACTION_VIEWS[view], limit=300)
+        counts = {k: len(store.action_threads(v, limit=100_000)) for k, v in ACTION_VIEWS.items()}
+        sizes = {m.thread_id: len(store.thread_messages(m.thread_id)) for m in rows}
+        return render(request, "actions.html", rows=rows, view=view, counts=counts, sizes=sizes, handled=Category.HANDLED)
+
+    async def _thread_ids(request: Request) -> list[str]:
+        form = await request.form()
+        one = str(form.get("one", ""))  # a row's own button: just that conversation
+        picked = [one] if one else [str(v) for v in form.getlist("thread")]
+        return [t for t in picked if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t)]
+
+    def _actions_back(form: dict[str, str]) -> str:
+        v = form.get("view", "open")
+        return f"/actions?view={v}" if v in ACTION_VIEWS else "/actions"
+
+    @app.post("/actions/handled")
+    async def actions_handled(request: Request):
+        form = await form_or_403(request)
+        if isinstance(form, HTMLResponse):
+            return form
+        back = _actions_back(form)
+        ids = await _thread_ids(request)
+        if not ids:
+            return redirect(back, None, "Tick at least one conversation first.", "error")
+        if mail is None:
+            return redirect(back, None, "Marking Handled needs Gmail access (read-only copy).", "error")
+        try:
+            n = mark_handled(mail, store, config, ids)
+        except Exception as e:  # noqa: BLE001
+            return redirect(back, None, _gmail_error(e), "error")
+        where = " and archived" if config.handled.archive else ""
+        return redirect(back, None, f"Marked {n} conversation(s) Handled{where}.")
+
+    @app.post("/actions/reopen")
+    async def actions_reopen(request: Request):
+        form = await form_or_403(request)
+        if isinstance(form, HTMLResponse):
+            return form
+        back = _actions_back(form)
+        ids = await _thread_ids(request)
+        if not ids:
+            return redirect(back, None, "Tick at least one conversation first.", "error")
+        if mail is None:
+            return redirect(back, None, "This needs Gmail access (read-only copy).", "error")
+        try:
+            n = reopen_handled(mail, store, config, ids)
+        except Exception as e:  # noqa: BLE001
+            return redirect(back, None, _gmail_error(e), "error")
+        return redirect(back, None, f"Reopened {n} conversation(s); they're back in your Inbox.")
 
     @app.get("/runs", response_class=HTMLResponse)
     async def runs_page(request: Request) -> HTMLResponse:

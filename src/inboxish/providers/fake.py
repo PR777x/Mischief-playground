@@ -122,6 +122,11 @@ class FakeMailProvider:
         e.labels = labels
         self.modifications.append((msg_id, tuple(add), tuple(remove)))
 
+    def modify_thread(self, thread_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
+        for e in list(self.messages.values()):
+            if e.thread_id == thread_id:
+                self.modify(e.id, add, remove)
+
     def search_ids(self, query: str, max_results: int = 500) -> list[str]:
         """Understands the handful of Gmail search terms inboxish uses:
         from:, in:inbox, label:, newer_than:Nd, is:unread and -is:unread."""

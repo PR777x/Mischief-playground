@@ -25,6 +25,7 @@ class Category(str, Enum):
     NEWSLETTER = "newsletter"
     RECEIPT = "receipt"
     JUNK = "junk"
+    HANDLED = "handled"  # Needs me / Historical Action mail you marked done
 
     @property
     def title(self) -> str:
@@ -48,6 +49,8 @@ class Category(str, Enum):
             "spam": "junk",
             "historical_action": "historical",
             "old": "historical",
+            "done": "handled",
+            "closed": "handled",
         }
         v = aliases.get(v, v)
         return cls(v)
@@ -60,6 +63,7 @@ CATEGORY_TITLES: dict[Category, str] = {
     Category.NEWSLETTER: "Newsletter",
     Category.RECEIPT: "Receipt",
     Category.JUNK: "Junk-ish",
+    Category.HANDLED: "Handled",
 }
 
 # Order used when displaying categories (most important first).
@@ -70,6 +74,7 @@ CATEGORY_ORDER: list[Category] = [
     Category.RECEIPT,
     Category.NEWSLETTER,
     Category.JUNK,
+    Category.HANDLED,
 ]
 
 

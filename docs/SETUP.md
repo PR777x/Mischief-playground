@@ -162,6 +162,17 @@ cron-job.org can start the workflow instead, every 15 minutes or hourly:
 
 Only one run happens at a time; extra starts wait or are dropped, so overlap is harmless.
 
+### Handled
+
+Needs me and Historical Action mail stays until you say it's done. In the dashboard,
+**Action items** lists those conversations; press **Handled** on one (or tick several
+and **Mark selected Handled**). Every email in the conversation then gets the
+**Handled** label instead, and the conversation leaves your Inbox (set
+`handled: {archive: false}` to keep it there). You can also put the Handled label on
+a conversation in Gmail, phone included; the next run does the rest. The **Handled**
+tab lists closed conversations with a **Reopen** button. A new reply in a handled
+conversation is sorted like any new email, so it comes back if it needs you.
+
 ### Weekly archive
 
 Labels show where mail belongs; archiving takes it out of your Inbox (it stays
