@@ -27,6 +27,8 @@ log = logging.getLogger(__name__)
 AUTHORITATIVE_SOURCES = ("learned", "rule:")
 BULK = (Category.NEWSLETTER, Category.JUNK, Category.RECEIPT)
 BATCH = 200  # emails fetched, sorted and labeled at a time
+LABEL_PREFIX_KEY = "label_prefix"
+DEFAULT_PREFIX = "Inboxish"  # what older state, with no prefix saved, used
 MAX_FAILURES_IN_A_ROW = 25
 
 
@@ -61,6 +63,7 @@ class Pipeline:
         run_id = self.store.start_run("triage", self.dry_run)
         try:
             if not self.dry_run:
+                self._rename_labels()
                 self.mail.ensure_labels(self.config.all_labels)
                 self._color_labels()
             stats.corrections_learned = self.learn_from_feedback()
@@ -115,6 +118,29 @@ class Pipeline:
             " (dry run)" if self.dry_run else "",
         )
         return stats
+
+    def _rename_labels(self) -> None:
+        """After ``labels.prefix`` changes, rename inboxish's existing labels
+        so mail keeps them (and their colors)."""
+        prefix = self.config.labels.prefix
+        old = self.store.get(LABEL_PREFIX_KEY, DEFAULT_PREFIX)
+        if old == prefix:
+            return
+        renamed = skipped = 0
+        for before, after in self.config.label_renames(old or ""):
+            try:
+                if self.mail.rename_label(before, after):
+                    renamed += 1
+                else:
+                    skipped += 1
+            except Exception as exc:  # noqa: BLE001 - retried next run
+                log.warning("couldn't rename a label (%s); will try again next run", type(exc).__name__)
+                return
+        if renamed:
+            log.info("renamed %d label(s) for the new label prefix", renamed)
+        if skipped:
+            log.info("%d label(s) not renamed (not there yet, or the new name was taken)", skipped)
+        self.store.set(LABEL_PREFIX_KEY, prefix)
 
     def _color_labels(self) -> None:
         colors, forced = self.config.label_colors()

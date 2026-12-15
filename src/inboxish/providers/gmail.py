@@ -365,6 +365,19 @@ class GmailProvider:
             log.info("created %d Gmail label(s)", created)
         self._refresh_labels()
 
+    def rename_label(self, old: str, new: str) -> bool:
+        lid = self._label_id(old)
+        if lid is None or lid in SYSTEM_LABELS or self._find_label_id(new) is not None:
+            return False
+        try:
+            self._exec(self._users.labels().patch(userId="me", id=lid, body={"name": new}))
+        except HttpError as exc:
+            if http_status(exc) in (404, 409):  # gone, or the new name is taken
+                return False
+            raise
+        self._refresh_labels()
+        return True
+
     def set_label_colors(self, colors: dict[str, tuple[str, str]], force: set[str] | None = None) -> int:
         force = force or set()
         labels = self._labels()

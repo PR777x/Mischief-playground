@@ -419,3 +419,39 @@ def test_historical_can_be_turned_off(store, mail):
     old = mail.add(make_email(sender="boss@work.example", subject="Can you call me?", hours_ago=24 * 45))
     Pipeline(cfg, store, mail, None, now=NOW).run_triage()
     assert NEEDS in mail.messages[old.id].labels
+
+
+def test_empty_prefix_gives_plain_label_names():
+    cfg = Config.model_validate({"labels": {"prefix": ""}, "tags": [{"name": "Pit Log", "from": ["*@pit.example"]}]})
+    assert cfg.label_for(Category.NEEDS_ME) == "Needs me"
+    assert cfg.tag_label("Pit Log") == "Pit Log"
+    assert cfg.mute_label == "Mute"
+    assert Config.model_validate({"labels": {"prefix": " /In box/ "}}).label_for(Category.FYI) == "In box/FYI"
+
+
+def test_changing_prefix_renames_labels_and_mail_keeps_them(store, mail):
+    old_cfg = Config.model_validate({"default_tags": False})
+    a, n, r, j = seed(mail)
+    Pipeline(old_cfg, store, mail, FakeLLM(old_cfg), now=NOW).run_triage()
+    assert "Inboxish/Needs me" in labels(mail, a.id)
+
+    new_cfg = Config.model_validate({"default_tags": False, "labels": {"prefix": ""}})
+    Pipeline(new_cfg, store, mail, FakeLLM(new_cfg), now=NOW).run_triage()
+    assert "Needs me" in labels(mail, a.id) and "Inboxish/Needs me" not in labels(mail, a.id)
+    assert "Newsletter" in labels(mail, n.id)
+    assert "Inboxish/Needs me" not in mail.user_labels
+    assert store.get("label_prefix") == ""
+    # Later runs don't rename again, and a newly sorted email gets the plain label.
+    b = mail.add(make_email(sender="boss@corp.example", subject="Can you sign this?", body="Can you sign today?"))
+    Pipeline(new_cfg, store, mail, FakeLLM(new_cfg), now=NOW).run_triage()
+    assert "Needs me" in labels(mail, b.id)
+
+
+def test_prefix_rename_skips_when_new_name_is_taken(store, mail):
+    old_cfg = Config.model_validate({"default_tags": False})
+    a, *_ = seed(mail)
+    Pipeline(old_cfg, store, mail, FakeLLM(old_cfg), now=NOW).run_triage()
+    mail.user_labels.add("Needs me")  # the user already had a label with that name
+    new_cfg = Config.model_validate({"default_tags": False, "labels": {"prefix": ""}})
+    Pipeline(new_cfg, store, mail, FakeLLM(new_cfg), now=NOW).run_triage()
+    assert "Inboxish/Needs me" in labels(mail, a.id)  # left as it was, nothing lost

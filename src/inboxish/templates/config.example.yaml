@@ -10,7 +10,8 @@
 timezone: America/New_York
 
 labels:
-  prefix: Inboxish          # labels look like "Inboxish/Needs me", "Inboxish/FYI", ...
+  prefix: Inboxish          # labels look like "Inboxish/Needs me". Use "" for plain names ("Needs me"):
+                            # easier to read on Gmail's phone app. Changing it renames the old labels.
   colors: true              # color inboxish's labels (only ones you haven't colored in Gmail)
   # custom_colors:          # your own picks; must be from Gmail's label palette
   #   Needs me: "#cc3a21"

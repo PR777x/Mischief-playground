@@ -512,3 +512,15 @@ def test_403_rate_limit_is_retried_but_other_403_is_not() -> None:
     with pytest.raises(HttpError):
         execute_with_retry(Req([http_error(403)]), sleep=waits.append)
     assert waits == [2.0, 4.0]  # a plain 403 (no permission) isn't retried
+
+
+def test_rename_label() -> None:
+    p, svc, _ = make_provider()
+    svc.add_user_label("Inboxish/Needs me", "L1")
+    svc.add_user_label("Taken", "L2")
+    svc.add_user_label("Inboxish/FYI", "L3")
+    assert p.rename_label("Inboxish/Needs me", "Needs me") is True
+    assert svc.calls_to("labels.patch")[-1]["body"] == {"name": "Needs me"}
+    assert p.rename_label("Inboxish/Nope", "Nope") is False  # doesn't exist
+    assert p.rename_label("Inboxish/FYI", "taken") is False  # name taken (case-insensitive)
+    assert p.rename_label("INBOX", "Box") is False  # system labels are never renamed

@@ -236,6 +236,7 @@ palette, for example `Pets: "#ffad47"`. `labels.colors: false` turns coloring of
 | "Missing secret INBOXISH_STATE_KEY" | Step 2: `inboxish state keygen`, then add the secret. |
 | "Could not decrypt state" | The key changed. The next run starts fresh automatically (learned rules and history restart; Gmail labels stay). |
 | No brief | It's sent on the first run after `brief.time` in your `timezone`; GitHub runs it hourly at :47 (so up to an hour after `brief.time`) and its cron can lag or skip runs; an outside timer every 15 minutes makes it prompter. Use **Run workflow > Send the morning brief now** to test. |
+| Labels show as "Inboxi..." on your phone | Gmail's app cuts label chips short. Set `labels: {prefix: ""}` for plain names ("Needs me", "The Pit Log"); the next run renames the existing labels, so your mail keeps them and their colors. The empty `Inboxish` parent label is left behind; delete it in Gmail on the web if you like. |
 | Too many Claude calls | Lower `llm.batch_size`, raise `llm.skip_llm_above_confidence` down to 0.8, add rules, or set `llm.enabled: false`. |
 | Schedule stopped after ~60 days | The workflow re-enables itself daily; if it still stopped, re-enable it under **Actions**. |
 | `inboxish doctor` | Checks config, Google sign-in, Gmail access, Claude access and state in one go. |

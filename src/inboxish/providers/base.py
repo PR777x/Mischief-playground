@@ -33,6 +33,10 @@ class MailProvider(Protocol):
     def ensure_labels(self, names: list[str]) -> None:
         """Create any of these user labels that don't exist yet."""
 
+    def rename_label(self, old: str, new: str) -> bool:
+        """Rename a user label; the messages carrying it keep it. False if
+        ``old`` doesn't exist or ``new`` already does (nothing is changed)."""
+
     def modify(self, msg_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
         """Add/remove labels by NAME. 'INBOX' and 'UNREAD' are valid system label names."""
 

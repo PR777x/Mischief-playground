@@ -96,6 +96,11 @@ def text_color_for(background: str) -> str:
 
 
 class LabelsConfig(BaseModel):
+    # Labels are named "<prefix>/<name>" and nest under one folder in Gmail.
+    # Set prefix: "" for plain names ("Needs me", "The Pit Log"): Gmail's phone
+    # app cuts label chips short, so a prefix can hide the part you care about.
+    # Changing it renames inboxish's existing labels on the next run, so your
+    # mail keeps them.
     prefix: str = "Inboxish"
     # Give inboxish's Gmail labels colors. Only labels that have NO color yet are
     # colored, so a color you pick in Gmail is never overwritten.
@@ -104,6 +109,14 @@ class LabelsConfig(BaseModel):
     # a background color from Gmail's palette. These are applied even over a
     # color set in Gmail.
     custom_colors: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("prefix", mode="before")
+    @classmethod
+    def _prefix(cls, v):
+        return "/".join(" ".join(p.split()) for p in str(v or "").split("/") if p.strip())
+
+    def full(self, name: str) -> str:
+        return f"{self.prefix}/{name}" if self.prefix else name
 
     @field_validator("custom_colors", mode="before")
     @classmethod
@@ -503,7 +516,7 @@ class Config(BaseModel):
 
     # ---- label helpers -------------------------------------------------
     def label_for(self, category: Category) -> str:
-        return f"{self.labels.prefix}/{category.title}"
+        return self.labels.full(category.title)
 
     def category_for_label(self, label: str) -> Category | None:
         want = label.strip().lower()
@@ -518,19 +531,19 @@ class Config(BaseModel):
 
     @property
     def brief_label(self) -> str:
-        return f"{self.labels.prefix}/Brief"
+        return self.labels.full("Brief")
 
     @property
     def drafted_label(self) -> str:
-        return f"{self.labels.prefix}/Drafted"
+        return self.labels.full("Drafted")
 
     @property
     def mute_label(self) -> str:
-        return f"{self.labels.prefix}/Mute"
+        return self.labels.full("Mute")
 
     @property
     def keep_label(self) -> str:
-        return f"{self.labels.prefix}/Keep"
+        return self.labels.full("Keep")
 
     @property
     def active_tags(self) -> list[Tag]:
@@ -539,19 +552,25 @@ class Config(BaseModel):
         return base + list(self.tags)
 
     def tag_label(self, name: str) -> str:
-        return f"{self.labels.prefix}/{name}"
+        return self.labels.full(name)
 
     def tag_named(self, name: str) -> Tag | None:
         want = name.strip().lower()
         return next((t for t in self.active_tags if t.name.lower() == want), None)
 
     @property
+    def short_label_names(self) -> list[str]:
+        """Every inboxish label's name without the prefix."""
+        return [c.title for c in Category] + [t.name for t in self.active_tags] + ["Brief", "Drafted", "Mute", "Keep"]
+
+    @property
     def all_labels(self) -> list[str]:
-        return (
-            self.category_labels
-            + [self.tag_label(t.name) for t in self.active_tags]
-            + [self.brief_label, self.drafted_label, self.mute_label, self.keep_label]
-        )
+        return [self.labels.full(n) for n in self.short_label_names]
+
+    def label_renames(self, old_prefix: str) -> list[tuple[str, str]]:
+        """(old name, new name) for each label, after ``labels.prefix`` changed."""
+        old = LabelsConfig(prefix=old_prefix)
+        return [(old.full(n), self.labels.full(n)) for n in self.short_label_names if old.full(n) != self.labels.full(n)]
 
     def archive_tag(self, tags: list[str]) -> bool:
         wanted = {" ".join(n.split()).lower() for n in self.triage.archive_tags}
@@ -571,7 +590,7 @@ class Config(BaseModel):
         cycle = 0
         for name in short:
             key = name.lower()
-            full = f"{self.labels.prefix}/{name}"
+            full = self.labels.full(name)
             if key in custom:
                 out[full] = (custom[key], text_color_for(custom[key]))
                 forced.add(full)

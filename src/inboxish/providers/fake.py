@@ -94,6 +94,15 @@ class FakeMailProvider:
     def ensure_labels(self, names: list[str]) -> None:
         self.user_labels.update(names)
 
+    def rename_label(self, old: str, new: str) -> bool:
+        if old not in self.user_labels or new in self.user_labels:
+            return False
+        self.user_labels.discard(old)
+        self.user_labels.add(new)
+        for e in self.messages.values():
+            e.labels = [new if x == old else x for x in e.labels]
+        return True
+
     def modify(self, msg_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> None:
         add = list(add or [])
         remove = list(remove or [])
