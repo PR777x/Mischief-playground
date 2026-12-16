@@ -1,35 +1,151 @@
 package com.mischief.launcher.ui
 
+import android.app.WallpaperManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.mischief.launcher.R
+import com.mischief.launcher.data.ClockFont
+import com.mischief.launcher.data.IconColor
+import com.mischief.launcher.data.IconShape
+import com.mischief.launcher.data.LauncherSettings
 
-/** Accent used for the active letter, notification dots, switches and the cursor. Change freely. */
-val Accent = Color(0xFFFF4B4B)
-
-val SheetColor = Color(0xFF161616)
+val SheetColor = Color(0xFF151515)
 
 /** Keeps white text readable over any wallpaper. */
 val TextShadow = Shadow(color = Color.Black.copy(alpha = 0.6f), offset = Offset(0f, 2f), blurRadius = 8f)
 
-private val Colors = darkColorScheme(
-    primary = Accent,
-    onPrimary = Color.White,
-    secondary = Accent,
-    background = Color.Black,
-    onBackground = Color.White,
-    surface = SheetColor,
-    onSurface = Color.White,
-    surfaceContainerLow = SheetColor,
-    surfaceContainer = SheetColor,
-    surfaceContainerHigh = Color(0xFF202020),
-    surfaceContainerHighest = Color(0xFF2A2A2A),
+/** Swatches offered in settings. Add your own here. */
+val AccentSwatches: List<Color> = listOf(
+    Color(0xFFFF3B3B), Color(0xFFFF2E8A), Color(0xFFB44DFF), Color(0xFF6C7BFF),
+    Color(0xFF2FB8FF), Color(0xFF1DE9B6), Color(0xFF39FF88), Color(0xFFC6FF3D),
+    Color(0xFFFFC53D), Color(0xFFFF8A3D), Color(0xFFEDEDED),
 )
 
 @Composable
-fun LauncherTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Colors, content = content)
+fun LauncherTheme(accent: Color = AccentSwatches.first(), content: @Composable () -> Unit) {
+    val colors = darkColorScheme(
+        primary = accent,
+        onPrimary = if (ColorUtils.calculateLuminance(accent.toArgb()) > 0.5) Color.Black else Color.White,
+        secondary = accent,
+        secondaryContainer = accent.copy(alpha = 0.30f).compositeOver(Color(0xFF1A1A1A)),
+        onSecondaryContainer = Color.White,
+        surfaceVariant = Color(0xFF2A2A2A),
+        onSurfaceVariant = Color(0xFFBDBDBD),
+        background = Color.Black,
+        onBackground = Color.White,
+        surface = SheetColor,
+        onSurface = Color.White,
+        surfaceContainerLow = SheetColor,
+        surfaceContainer = SheetColor,
+        surfaceContainerHigh = Color(0xFF202020),
+        surfaceContainerHighest = Color(0xFF2A2A2A),
+    )
+    MaterialTheme(colorScheme = colors, content = content)
 }
+
+/** The accent to use: the chosen swatch, or one taken from the wallpaper. */
+@Composable
+fun rememberAccent(settings: LauncherSettings): Color {
+    val context = LocalContext.current
+    var wallpaperAccent by remember { mutableStateOf(wallpaperAccent(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { wallpaperAccent = wallpaperAccent(context) }
+    return if (settings.accentFromWallpaper) wallpaperAccent ?: Color(settings.accent) else Color(settings.accent)
+}
+
+/** The wallpaper's main color, brightened enough to stand out on dark backgrounds. */
+fun wallpaperAccent(context: Context): Color? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
+    val colors = runCatching {
+        WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+    }.getOrNull() ?: return null
+    val candidates = listOfNotNull(colors.secondaryColor, colors.tertiaryColor, colors.primaryColor)
+    val hsl = FloatArray(3)
+    // Prefer the most colorful of the wallpaper's colors.
+    val best = candidates.maxByOrNull { c ->
+        ColorUtils.colorToHSL(c.toArgb(), hsl)
+        hsl[1]
+    } ?: return null
+    ColorUtils.colorToHSL(best.toArgb(), hsl)
+    hsl[1] = hsl[1].coerceAtLeast(0.55f)
+    hsl[2] = hsl[2].coerceIn(0.55f, 0.7f)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+val ClockFont.label: String
+    get() = when (this) {
+        ClockFont.BEBAS -> "Bebas"
+        ClockFont.ANTON -> "Anton"
+        ClockFont.RIGHTEOUS -> "Righteous"
+        ClockFont.MONOTON -> "Monoton"
+        ClockFont.CREEPSTER -> "Creepster"
+        ClockFont.MAJOR_MONO -> "Major Mono"
+        ClockFont.SYSTEM_BOLD -> "System bold"
+        ClockFont.SYSTEM_LIGHT -> "System light"
+    }
+
+val ClockFont.family: FontFamily
+    get() = when (this) {
+        ClockFont.BEBAS -> FontFamily(Font(R.font.bebas_neue))
+        ClockFont.ANTON -> FontFamily(Font(R.font.anton))
+        ClockFont.RIGHTEOUS -> FontFamily(Font(R.font.righteous))
+        ClockFont.MONOTON -> FontFamily(Font(R.font.monoton))
+        ClockFont.CREEPSTER -> FontFamily(Font(R.font.creepster))
+        ClockFont.MAJOR_MONO -> FontFamily(Font(R.font.major_mono))
+        ClockFont.SYSTEM_BOLD, ClockFont.SYSTEM_LIGHT -> FontFamily.SansSerif
+    }
+
+val ClockFont.weight: FontWeight
+    get() = when (this) {
+        ClockFont.SYSTEM_BOLD -> FontWeight.Black
+        ClockFont.SYSTEM_LIGHT -> FontWeight.Thin
+        else -> FontWeight.Normal
+    }
+
+/** Ready-made looks. Picking one sets these options; everything stays adjustable afterwards. */
+data class ThemePreset(val name: String, val apply: (LauncherSettings) -> LauncherSettings)
+
+val ThemePresets: List<ThemePreset> = listOf(
+    ThemePreset("Ember") {
+        it.copy(accent = 0xFFFF3B3B.toInt(), accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.CIRCLE, iconGlow = false)
+    },
+    ThemePreset("Carnival") {
+        it.copy(accent = 0xFFFF2E63.toInt(), accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
+            iconColor = IconColor.TINTED, iconShape = IconShape.BARE, iconGlow = true)
+    },
+    ThemePreset("Neon") {
+        it.copy(accent = 0xFF39FF88.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
+            iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconGlow = true)
+    },
+    ThemePreset("Midnight") {
+        it.copy(accent = 0xFF6C7BFF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconGlow = false)
+    },
+    ThemePreset("Mono") {
+        it.copy(accent = 0xFFEDEDED.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.BARE, iconGlow = false)
+    },
+    ThemePreset("Wallpaper") {
+        it.copy(accentFromWallpaper = true, clockFont = ClockFont.ANTON,
+            iconColor = IconColor.ORIGINAL, iconShape = IconShape.SQUIRCLE, iconGlow = false)
+    },
+)

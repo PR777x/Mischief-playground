@@ -19,19 +19,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -41,138 +46,166 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mischief.launcher.data.AppInfo
+import com.mischief.launcher.data.IconColor
+import com.mischief.launcher.data.IconShape
 import com.mischief.launcher.data.IconStyle
 import com.mischief.launcher.data.LauncherSettings
-import com.mischief.launcher.data.LoadedIcon
 import com.mischief.launcher.launcherApp
 import com.mischief.launcher.notifications.AppNotification
 
-private val Grayscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 private val WorkBadge = Color(0xFF2F7DF6)
+private val PlateColor = Color.White.copy(alpha = 0.13f)
 
 fun labelStyle(scale: Float) = TextStyle(
     color = Color.White,
-    fontSize = (19 * scale).sp,
+    fontSize = (18 * scale).sp,
     fontWeight = FontWeight.Medium,
     shadow = TextShadow,
 )
 
+private fun grayscale() = ColorMatrix().apply { setToSaturation(0f) }
+
+/** Grayscale, then multiplied by [tint]: makes a full-color icon match the accent. */
+private fun tintedGrayscale(tint: Color): ColorFilter {
+    val m = ColorMatrix(
+        floatArrayOf(
+            tint.red, 0f, 0f, 0f, 0f,
+            0f, tint.green, 0f, 0f, 0f,
+            0f, 0f, tint.blue, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    )
+    m.timesAssign(grayscale())
+    return ColorFilter.colorMatrix(m)
+}
+
+private fun IconShape.shape(size: Dp): Shape? = when (this) {
+    IconShape.BARE -> null
+    IconShape.CIRCLE, IconShape.OUTLINE -> CircleShape
+    IconShape.SQUIRCLE -> RoundedCornerShape(size * 0.32f)
+}
+
 @Composable
 fun NotificationDot(modifier: Modifier = Modifier, size: Dp = 8.dp) {
-    Box(modifier.size(size).background(Accent, CircleShape))
+    Box(modifier.size(size).background(MaterialTheme.colorScheme.primary, CircleShape))
 }
 
+/**
+ * An app icon drawn the way the settings say: monochrome, tinted with the accent or in
+ * its own colors; bare or on a circle, squircle or outline; with an optional glow.
+ */
 @Composable
-fun AppIcon(app: AppInfo, style: IconStyle, size: Dp, showDot: Boolean, modifier: Modifier = Modifier) {
-    if (style == IconStyle.NONE) return
+fun AppIcon(app: AppInfo, settings: LauncherSettings, size: Dp, showDot: Boolean, modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val variant = if (settings.iconColor == IconColor.ORIGINAL) IconStyle.COLOR else IconStyle.MONOCHROME
     val loader = LocalContext.current.launcherApp.icons
-    var icon by remember(app.key, style) { mutableStateOf(loader.cached(app, style)) }
-    LaunchedEffect(app.key, style) {
-        if (icon == null) icon = loader.load(app, style)
+    var icon by remember(app.key, variant) { mutableStateOf(loader.cached(app, variant)) }
+    LaunchedEffect(app.key, variant) {
+        if (icon == null) icon = loader.load(app, variant)
     }
-    Box(modifier.size(size)) {
-        icon?.let {
-            Image(
-                bitmap = it.bitmap,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                colorFilter = if (style == IconStyle.MONOCHROME && !it.isMonochrome) Grayscale else null,
-            )
+
+    val shapeKind = settings.iconShape
+    val shape = shapeKind.shape(size)
+    val original = settings.iconColor == IconColor.ORIGINAL
+    val filter = icon?.let {
+        when (settings.iconColor) {
+            IconColor.ORIGINAL -> null
+            IconColor.MONOCHROME -> if (it.isMonochrome) null else ColorFilter.colorMatrix(grayscale())
+            IconColor.TINTED -> if (it.isMonochrome) ColorFilter.tint(accent) else tintedGrayscale(accent)
         }
-        if (app.isWorkProfile && style == IconStyle.MONOCHROME) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).size(size * 0.36f)
-                    .background(WorkBadge, RoundedCornerShape(3.dp)),
-            )
+    }
+
+    Box(
+        modifier
+            .size(size)
+            .then(
+                if (settings.iconGlow) {
+                    Modifier.drawBehind {
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(accent.copy(alpha = 0.55f), Color.Transparent),
+                                center = Offset(this.size.width / 2, this.size.height / 2),
+                                radius = this.size.minDimension * 0.85f,
+                            ),
+                            radius = this.size.minDimension * 0.85f,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Monochrome icons sit on a plate; full-color icons are cut to the shape instead.
+        val plated = !original && shape != null
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(if (plated && shapeKind != IconShape.OUTLINE) Modifier.background(PlateColor, shape!!) else Modifier)
+                .then(if (shapeKind == IconShape.OUTLINE) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.8f), CircleShape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon?.let {
+                val inner = when {
+                    original && shape != null -> Modifier.fillMaxSize().clip(shape)
+                    plated -> Modifier.fillMaxSize(0.62f)
+                    else -> Modifier.fillMaxSize()
+                }
+                Image(bitmap = it.bitmap, contentDescription = app.label, modifier = inner, colorFilter = filter)
+            }
         }
-        if (showDot) NotificationDot(Modifier.align(Alignment.TopEnd))
+        if (app.isWorkProfile && !original) {
+            Box(Modifier.align(Alignment.BottomEnd).size(size * 0.28f).background(WorkBadge, RoundedCornerShape(3.dp)))
+        }
+        if (showDot) NotificationDot(Modifier.align(Alignment.TopEnd), size = (size * 0.2f).coerceAtMost(11.dp))
     }
 }
 
-/** An app on the home screen, in the drawer or in a folder. */
+/** An app in the drawer or a folder: icon and name. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppRow(
     entry: AppEntry,
     settings: LauncherSettings,
-    notifications: List<AppNotification>,
+    hasNotification: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showLabel: Boolean = true,
-    dimmed: Boolean = false,
-    onNotificationClick: ((AppNotification) -> Unit)? = null,
 ) {
-    val hasIcon = settings.iconStyle != IconStyle.NONE
-    val labelVisible = showLabel || !hasIcon
-    val latest = notifications.firstOrNull()?.takeIf { onNotificationClick != null }
     Row(
         modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 28.dp, vertical = 9.dp)
-            .alpha(if (dimmed) 0.72f else 1f),
+            .padding(horizontal = 24.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(entry.app, settings.iconStyle, (30 * settings.textScale).dp, showDot = notifications.isNotEmpty())
-        if (labelVisible || latest != null) {
-            if (hasIcon) Spacer(Modifier.width(20.dp))
-            Column(Modifier.weight(1f, fill = false)) {
-                if (labelVisible) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            entry.label,
-                            style = labelStyle(settings.textScale),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (!hasIcon && notifications.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                            NotificationDot()
-                        }
-                    }
-                }
-                if (latest != null && onNotificationClick != null) {
-                    NotificationLine(latest, notifications.size, settings.textScale) { onNotificationClick(latest) }
-                }
-            }
-        }
+        AppIcon(entry.app, settings, (34 * settings.textScale).dp, showDot = hasNotification)
+        Spacer(Modifier.width(18.dp))
+        Text(entry.label, style = labelStyle(settings.textScale), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** A plate holding up to four of the folder's icons. */
 @Composable
-private fun NotificationLine(n: AppNotification, count: Int, scale: Float, onClick: () -> Unit) {
-    val text = listOf(n.title, n.text).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "New notification" }
-    val more = if (count > 1) "  +${count - 1}" else ""
-    Text(
-        text + more,
-        style = TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = (13.5f * scale).sp, shadow = TextShadow),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clickable(onClick = onClick).padding(top = 2.dp),
-    )
-}
-
-/** A rounded outline holding up to four of the folder's icons. */
-@Composable
-fun FolderIcon(folder: HomeEntry.FolderEntry, style: IconStyle, size: Dp, showDot: Boolean) {
-    val miniStyle = if (style == IconStyle.NONE) IconStyle.MONOCHROME else style
+fun FolderIcon(folder: HomeEntry.FolderEntry, settings: LauncherSettings, size: Dp, showDot: Boolean) {
+    val shape = settings.iconShape.shape(size) ?: RoundedCornerShape(size * 0.3f)
+    val mini = settings.copy(iconShape = IconShape.BARE, iconGlow = false)
     Box(Modifier.size(size)) {
         Box(
             Modifier.fillMaxSize()
-                .border(1.5.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(size * 0.3f))
-                .padding(size * 0.12f),
+                .background(PlateColor, shape)
+                .then(if (settings.iconShape == IconShape.OUTLINE) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.8f), shape) else Modifier)
+                .padding(size * 0.16f),
         ) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
                 folder.apps.take(4).chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        row.forEach { AppIcon(it.app, miniStyle, size * 0.33f, showDot = false) }
+                        row.forEach { AppIcon(it.app, mini, size * 0.3f, showDot = false) }
                     }
                 }
             }
         }
-        if (showDot) NotificationDot(Modifier.align(Alignment.TopEnd))
+        if (showDot) NotificationDot(Modifier.align(Alignment.TopEnd), size = (size * 0.2f).coerceAtMost(11.dp))
     }
 }
 
@@ -181,33 +214,20 @@ fun FolderIcon(folder: HomeEntry.FolderEntry, style: IconStyle, size: Dp, showDo
 fun FolderRow(
     folder: HomeEntry.FolderEntry,
     settings: LauncherSettings,
-    notifications: Map<String, List<AppNotification>>,
+    hasNotification: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    showLabel: Boolean = true,
 ) {
-    val hasNotifications = remember(folder, notifications) {
-        folder.apps.any { notifications[it.notificationKey].orEmpty().isNotEmpty() }
-    }
-    val hasIcon = settings.iconStyle != IconStyle.NONE
     Row(
         Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 28.dp, vertical = 9.dp),
+            .padding(horizontal = 24.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (hasIcon) {
-            FolderIcon(folder, settings.iconStyle, (30 * settings.textScale).dp, hasNotifications)
-        }
-        if (showLabel || !hasIcon) {
-            if (hasIcon) Spacer(Modifier.width(20.dp))
-            Text(folder.folder.name, style = labelStyle(settings.textScale), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!hasIcon && hasNotifications) {
-                Spacer(Modifier.width(8.dp))
-                NotificationDot()
-            }
-        }
+        FolderIcon(folder, settings, (34 * settings.textScale).dp, hasNotification)
+        Spacer(Modifier.width(18.dp))
+        Text(folder.folder.name, style = labelStyle(settings.textScale), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -223,3 +243,7 @@ fun SheetRow(label: String, icon: ImageVector, onClick: () -> Unit) {
         Text(label, color = Color.White, fontSize = 16.sp)
     }
 }
+
+/** Does any app in this list have a notification? */
+fun HomeEntry.FolderEntry.hasNotification(notifications: Map<String, List<AppNotification>>): Boolean =
+    apps.any { notifications[it.notificationKey].orEmpty().isNotEmpty() }

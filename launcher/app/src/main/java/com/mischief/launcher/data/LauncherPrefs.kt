@@ -13,32 +13,67 @@ import java.util.UUID
 /** Home-screen entries that are folders are stored as this prefix plus the folder id. */
 const val FOLDER_PREFIX = "folder:"
 
+/** How many recent launches are kept to rank suggestions. */
+private const val LAUNCH_HISTORY = 120
+
 enum class ClockFormat { SYSTEM, H12, H24 }
+enum class IconColor { MONOCHROME, TINTED, ORIGINAL }
+enum class IconShape { BARE, CIRCLE, SQUIRCLE, OUTLINE }
+enum class ClockFont { BEBAS, ANTON, RIGHTEOUS, MONOTON, CREEPSTER, MAJOR_MONO, SYSTEM_BOLD, SYSTEM_LIGHT }
+enum class ClockAlign { START, CENTER, END }
+
+/** Which thumb the home-screen arc is built for. */
+enum class Hand { RIGHT, LEFT }
 
 data class Folder(val id: String, val name: String, val apps: List<String>)
 
 data class LauncherSettings(
-    val iconStyle: IconStyle = IconStyle.MONOCHROME,
-    val homeLabels: Boolean = true,
-    val textScale: Float = 1f,
-    val alignRight: Boolean = false,
+    // Theme
+    val accent: Int = 0xFFFF3B3B.toInt(),
+    val accentFromWallpaper: Boolean = false,
+    // Icons
+    val iconColor: IconColor = IconColor.MONOCHROME,
+    val iconShape: IconShape = IconShape.CIRCLE,
+    val iconSize: Float = 48f,
+    val iconGlow: Boolean = false,
+    // Clock
+    val clockFont: ClockFont = ClockFont.BEBAS,
+    val clockSize: Float = 104f,
+    val clockAlign: ClockAlign = ClockAlign.START,
+    val clockStacked: Boolean = false,
     val clockFormat: ClockFormat = ClockFormat.SYSTEM,
-    val showNotifications: Boolean = true,
-    val showNotificationApps: Boolean = true,
-    val swipeDownForNotifications: Boolean = true,
+    val showDate: Boolean = true,
+    val showBattery: Boolean = false,
+    val showAlarm: Boolean = true,
+    // Home
+    val hand: Hand = Hand.RIGHT,
+    val arcSize: Float = 0.82f,
+    val arcTrack: Boolean = true,
     val showSearchButton: Boolean = true,
+    val showNotificationPeek: Boolean = true,
+    val showNotificationDots: Boolean = true,
+    val swipeDownForNotifications: Boolean = true,
+    // Drawer
+    val openKeyboardInDrawer: Boolean = true,
+    val showLetterStrip: Boolean = true,
+    val textScale: Float = 1f,
 )
 
 data class LauncherState(
-    /** Home screen, top to bottom: app keys and "folder:<id>" entries. */
+    /** The arc, in order: app keys and "folder:<id>" entries. */
     val home: List<String> = emptyList(),
     val hidden: Set<String> = emptySet(),
     val renames: Map<String, String> = emptyMap(),
     val folders: List<Folder> = emptyList(),
     val settings: LauncherSettings = LauncherSettings(),
+    /** App keys, most recent launch first. */
+    val launches: List<String> = emptyList(),
     /** True once the home screen got its first-run defaults. */
     val seeded: Boolean = false,
-)
+) {
+    /** Launch count per app over the recent history. */
+    val usage: Map<String, Int> by lazy { launches.groupingBy { it }.eachCount() }
+}
 
 /**
  * Everything the user has set up, saved as one JSON document in SharedPreferences.
@@ -56,6 +91,10 @@ class LauncherPrefs(context: Context) {
 
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) =
         update { it.copy(settings = transform(it.settings)) }
+
+    fun recordLaunch(key: String) = update { s ->
+        s.copy(launches = (listOf(key) + s.launches).take(LAUNCH_HISTORY))
+    }
 
     fun toggleHome(key: String) = update { s ->
         s.copy(home = if (key in s.home) s.home - key else s.home + key)
@@ -142,24 +181,71 @@ class LauncherPrefs(context: Context) {
                     put(JSONObject().put("id", f.id).put("name", f.name).put("apps", JSONArray(f.apps)))
                 }
             })
+            put("launches", JSONArray(s.launches))
             put("seeded", s.seeded)
-            val st = s.settings
-            put("settings", JSONObject().apply {
-                put("iconStyle", st.iconStyle.name)
-                put("homeLabels", st.homeLabels)
-                put("textScale", st.textScale.toDouble())
-                put("alignRight", st.alignRight)
-                put("clockFormat", st.clockFormat.name)
-                put("showNotifications", st.showNotifications)
-                put("showNotificationApps", st.showNotificationApps)
-                put("swipeDownForNotifications", st.swipeDownForNotifications)
-                put("showSearchButton", st.showSearchButton)
-            })
+            put("settings", encodeSettings(s.settings))
         }.toString()
 
-        fun decode(o: JSONObject): LauncherState {
+        fun encodeSettings(st: LauncherSettings) = JSONObject().apply {
+            put("accent", st.accent)
+            put("accentFromWallpaper", st.accentFromWallpaper)
+            put("iconColor", st.iconColor.name)
+            put("iconShape", st.iconShape.name)
+            put("iconSize", st.iconSize.toDouble())
+            put("iconGlow", st.iconGlow)
+            put("clockFont", st.clockFont.name)
+            put("clockSize", st.clockSize.toDouble())
+            put("clockAlign", st.clockAlign.name)
+            put("clockStacked", st.clockStacked)
+            put("clockFormat", st.clockFormat.name)
+            put("showDate", st.showDate)
+            put("showBattery", st.showBattery)
+            put("showAlarm", st.showAlarm)
+            put("hand", st.hand.name)
+            put("arcSize", st.arcSize.toDouble())
+            put("arcTrack", st.arcTrack)
+            put("showSearchButton", st.showSearchButton)
+            put("showNotificationPeek", st.showNotificationPeek)
+            put("showNotificationDots", st.showNotificationDots)
+            put("swipeDownForNotifications", st.swipeDownForNotifications)
+            put("openKeyboardInDrawer", st.openKeyboardInDrawer)
+            put("showLetterStrip", st.showLetterStrip)
+            put("textScale", st.textScale.toDouble())
+        }
+
+        fun decodeSettings(o: JSONObject): LauncherSettings {
             val d = LauncherSettings()
-            val st = o.optJSONObject("settings") ?: JSONObject()
+            fun bool(name: String, default: Boolean) = o.optBoolean(name, default)
+            fun float(name: String, default: Float) = o.optDouble(name, default.toDouble()).toFloat()
+            return LauncherSettings(
+                accent = o.optInt("accent", d.accent),
+                accentFromWallpaper = bool("accentFromWallpaper", d.accentFromWallpaper),
+                iconColor = enumOr(o.optString("iconColor"), d.iconColor),
+                iconShape = enumOr(o.optString("iconShape"), d.iconShape),
+                iconSize = float("iconSize", d.iconSize),
+                iconGlow = bool("iconGlow", d.iconGlow),
+                clockFont = enumOr(o.optString("clockFont"), d.clockFont),
+                clockSize = float("clockSize", d.clockSize),
+                clockAlign = enumOr(o.optString("clockAlign"), d.clockAlign),
+                clockStacked = bool("clockStacked", d.clockStacked),
+                clockFormat = enumOr(o.optString("clockFormat"), d.clockFormat),
+                showDate = bool("showDate", d.showDate),
+                showBattery = bool("showBattery", d.showBattery),
+                showAlarm = bool("showAlarm", d.showAlarm),
+                hand = enumOr(o.optString("hand"), d.hand),
+                arcSize = float("arcSize", d.arcSize),
+                arcTrack = bool("arcTrack", d.arcTrack),
+                showSearchButton = bool("showSearchButton", d.showSearchButton),
+                showNotificationPeek = bool("showNotificationPeek", d.showNotificationPeek),
+                showNotificationDots = bool("showNotificationDots", d.showNotificationDots),
+                swipeDownForNotifications = bool("swipeDownForNotifications", d.swipeDownForNotifications),
+                openKeyboardInDrawer = bool("openKeyboardInDrawer", d.openKeyboardInDrawer),
+                showLetterStrip = bool("showLetterStrip", d.showLetterStrip),
+                textScale = float("textScale", d.textScale),
+            )
+        }
+
+        fun decode(o: JSONObject): LauncherState {
             val renames = o.optJSONObject("renames")
             return LauncherState(
                 home = o.optJSONArray("home").strings(),
@@ -170,18 +256,9 @@ class LauncherPrefs(context: Context) {
                 folders = o.optJSONArray("folders").objects().map { f ->
                     Folder(f.optString("id"), f.optString("name"), f.optJSONArray("apps").strings())
                 },
+                launches = o.optJSONArray("launches").strings(),
                 seeded = o.optBoolean("seeded", false),
-                settings = LauncherSettings(
-                    iconStyle = enumOr(st.optString("iconStyle"), d.iconStyle),
-                    homeLabels = st.optBoolean("homeLabels", d.homeLabels),
-                    textScale = st.optDouble("textScale", d.textScale.toDouble()).toFloat(),
-                    alignRight = st.optBoolean("alignRight", d.alignRight),
-                    clockFormat = enumOr(st.optString("clockFormat"), d.clockFormat),
-                    showNotifications = st.optBoolean("showNotifications", d.showNotifications),
-                    showNotificationApps = st.optBoolean("showNotificationApps", d.showNotificationApps),
-                    swipeDownForNotifications = st.optBoolean("swipeDownForNotifications", d.swipeDownForNotifications),
-                    showSearchButton = st.optBoolean("showSearchButton", d.showSearchButton),
-                ),
+                settings = decodeSettings(o.optJSONObject("settings") ?: JSONObject()),
             )
         }
 

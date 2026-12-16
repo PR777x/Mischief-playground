@@ -15,7 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-enum class IconStyle { MONOCHROME, COLOR, NONE }
+/** Which version of an app icon to load: its themed monochrome layer, or the full-color icon. */
+enum class IconStyle { MONOCHROME, COLOR }
 
 /**
  * An app icon ready to draw. [isMonochrome] is true when it came from the app's own

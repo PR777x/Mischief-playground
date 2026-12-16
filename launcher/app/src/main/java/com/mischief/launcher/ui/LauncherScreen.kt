@@ -50,7 +50,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     val state by prefs.state.collectAsState()
     val allNotifications by NotificationCenter.byApp.collectAsState()
     val settings = state.settings
-    val notifications = if (settings.showNotifications) allNotifications else emptyMap()
+    val notifications = allNotifications
 
     val entries = remember(apps, state.hidden, state.renames) { buildEntries(apps, state.hidden, state.renames) }
     val byKey = remember(entries) { entries.associateBy { it.key } }
@@ -63,14 +63,17 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             else byKey[key]?.let { HomeEntry.App(it) }
         }
     }
-    val extraApps = remember(entries, homeEntries, notifications, settings.showNotificationApps) {
-        if (!settings.showNotificationApps) {
-            emptyList()
-        } else {
-            val onHome = homeEntries.filterIsInstance<HomeEntry.App>().map { it.entry.notificationKey }.toSet()
-            entries.filter { it.notificationKey !in onHome && notifications[it.notificationKey].orEmpty().isNotEmpty() }
-                .distinctBy { it.notificationKey }
-        }
+    val peek = remember(notifications, entries) {
+        val byNotificationKey = entries.associateBy { it.notificationKey }
+        notifications.entries
+            .mapNotNull { (key, list) -> byNotificationKey[key]?.let { app -> list.firstOrNull()?.let { NotificationPeek(app, it) } } }
+            .maxByOrNull { it.notification.postTime }
+    }
+    // Most-used apps first; fall back to the home screen while there's no history yet.
+    val suggestions = remember(state.usage, byKey, homeEntries) {
+        val used = state.usage.entries.sortedByDescending { it.value }.mapNotNull { byKey[it.key] }
+        val fallback = homeEntries.filterIsInstance<HomeEntry.App>().map { it.entry }
+        (used + fallback).distinctBy { it.key }.take(8)
     }
     val recentApps = remember(entries) { entries.sortedByDescending { it.app.installTime }.take(15) }
 
@@ -112,7 +115,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
     }
 
-    val launch: (AppEntry) -> Unit = { LauncherActions.launch(context, it.app) }
+    val launch: (AppEntry) -> Unit = {
+        prefs.recordLaunch(it.key)
+        LauncherActions.launch(context, it.app)
+    }
 
     Box(
         Modifier.fillMaxSize().drawBehind {
@@ -125,14 +131,14 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             if (page == 0) {
                 HomeScreen(
                     entries = homeEntries,
-                    extraApps = extraApps,
                     notifications = notifications,
+                    peek = peek,
                     settings = settings,
                     onAppClick = launch,
                     onAppLongClick = { appSheet = AppSheetTarget(it, null) },
                     onFolderClick = { folderSheetId = it.folder.id },
                     onFolderLongClick = { folderMenuId = it.folder.id },
-                    onNotificationClick = { entry, n -> if (!NotificationCenter.open(context, n)) launch(entry) },
+                    onPeekClick = { p -> if (!NotificationCenter.open(context, p.notification)) launch(p.app) },
                     onSearchClick = {
                         scope.launch {
                             pagerState.animateScrollToPage(1)
@@ -148,6 +154,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     folders = folders,
                     notifications = notifications,
                     settings = settings,
+                    suggestions = suggestions,
+                    usage = state.usage,
                     isActive = pagerState.settledPage == 1,
                     searchFocusToken = searchFocusToken,
                     onAppClick = launch,

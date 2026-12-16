@@ -1,31 +1,36 @@
 package com.mischief.launcher.ui
 
+import android.os.BatteryManager
 import android.text.format.DateFormat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,15 +45,18 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFormat
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.notifications.AppNotification
@@ -58,17 +66,20 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** The newest notification on the phone and the app it came from. */
+data class NotificationPeek(val app: AppEntry, val notification: AppNotification)
+
 @Composable
 fun HomeScreen(
     entries: List<HomeEntry>,
-    extraApps: List<AppEntry>,
     notifications: Map<String, List<AppNotification>>,
+    peek: NotificationPeek?,
     settings: LauncherSettings,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry) -> Unit,
     onFolderClick: (HomeEntry.FolderEntry) -> Unit,
     onFolderLongClick: (HomeEntry.FolderEntry) -> Unit,
-    onNotificationClick: (AppEntry, AppNotification) -> Unit,
+    onPeekClick: (NotificationPeek) -> Unit,
     onSearchClick: () -> Unit,
     onSwipeDown: () -> Unit,
     onLongPressEmpty: () -> Unit,
@@ -85,79 +96,61 @@ fun HomeScreen(
             detectTapGestures(onLongPress = { currentLongPress() })
         },
     ) {
-        val topGap = maxHeight * 0.16f
-        val direction = if (settings.alignRight) LayoutDirection.Rtl else LayoutDirection.Ltr
-        // Right-handed layout: mirror the whole list so icons and text hug the right edge.
-        CompositionLocalProvider(LocalLayoutDirection provides direction) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .nestedScroll(swipeDown)
-                    .verticalScroll(rememberScrollState())
-                    .systemBarsPadding()
-                    .padding(bottom = 96.dp),
-            ) {
-                Spacer(Modifier.height(topGap))
-                ClockHeader(settings, Modifier.padding(horizontal = 28.dp))
-                Spacer(Modifier.height(28.dp))
-                if (entries.isEmpty()) {
-                    Text(
-                        "Swipe up for all apps.\nLong-press one and pick \u201cAdd to home\u201d.",
-                        style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, shadow = TextShadow),
-                        modifier = Modifier.padding(horizontal = 28.dp),
+        val pageHeight = maxHeight
+        // A scroll container that never actually scrolls: it reports pull-downs to [swipeDown]
+        // and passes pull-ups on to the pager, which opens the drawer.
+        Box(Modifier.fillMaxSize().nestedScroll(swipeDown).verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().height(pageHeight).systemBarsPadding()) {
+                Spacer(Modifier.height(pageHeight * 0.07f))
+                ClockHeader(settings, Modifier.fillMaxWidth().padding(horizontal = 28.dp))
+                if (peek != null && settings.showNotificationPeek) {
+                    PeekPill(
+                        peek = peek,
+                        settings = settings,
+                        onClick = { onPeekClick(peek) },
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp).align(settings.clockAlign.horizontal),
                     )
                 }
-                entries.forEach { entry ->
-                    key(entry.key) {
-                        when (entry) {
-                            is HomeEntry.App -> AppRow(
-                                entry = entry.entry,
-                                settings = settings,
-                                notifications = notifications[entry.entry.notificationKey].orEmpty(),
-                                showLabel = settings.homeLabels,
-                                onClick = { onAppClick(entry.entry) },
-                                onLongClick = { onAppLongClick(entry.entry) },
-                                onNotificationClick = { n -> onNotificationClick(entry.entry, n) },
-                            )
-                            is HomeEntry.FolderEntry -> FolderRow(
-                                folder = entry,
-                                settings = settings,
-                                notifications = notifications,
-                                showLabel = settings.homeLabels,
-                                onClick = { onFolderClick(entry) },
-                                onLongClick = { onFolderLongClick(entry) },
-                            )
-                        }
-                    }
+                if (entries.isEmpty()) {
+                    Text(
+                        "Swipe up for all apps. Long-press one and pick \u201cAdd to home\u201d.",
+                        style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, shadow = TextShadow),
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 16.dp),
+                    )
                 }
-                // Apps that aren't on the home screen but have notifications, Niagara-style.
-                if (extraApps.isNotEmpty()) Spacer(Modifier.height(12.dp))
-                extraApps.forEach { app ->
-                    key("notified:" + app.key) {
-                        AppRow(
-                            entry = app,
-                            settings = settings,
-                            notifications = notifications[app.notificationKey].orEmpty(),
-                            dimmed = true,
-                            onClick = { onAppClick(app) },
-                            onLongClick = { onAppLongClick(app) },
-                            onNotificationClick = { n -> onNotificationClick(app, n) },
-                        )
-                    }
-                }
+                ThumbArc(
+                    entries = entries,
+                    settings = settings,
+                    notifications = notifications,
+                    onAppClick = onAppClick,
+                    onAppLongClick = onAppLongClick,
+                    onFolderClick = onFolderClick,
+                    onFolderLongClick = onFolderLongClick,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    pivotContent = { if (settings.showSearchButton) SearchButton(onSearchClick) },
+                )
             }
-        }
-        if (settings.showSearchButton) {
-            SearchButton(
-                onClick = onSearchClick,
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(28.dp),
-            )
         }
     }
 }
 
+private val ClockAlign.horizontal: Alignment.Horizontal
+    get() = when (this) {
+        ClockAlign.START -> Alignment.Start
+        ClockAlign.CENTER -> Alignment.CenterHorizontally
+        ClockAlign.END -> Alignment.End
+    }
+
+private val ClockAlign.text: TextAlign
+    get() = when (this) {
+        ClockAlign.START -> TextAlign.Start
+        ClockAlign.CENTER -> TextAlign.Center
+        ClockAlign.END -> TextAlign.End
+    }
+
+/** The clock in the chosen font, size and position, with the info line under it. */
 @Composable
-private fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifier) {
+fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifier, interactive: Boolean = true) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -174,46 +167,105 @@ private fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifie
         ClockFormat.H24 -> true
     }
     val locale = Locale.getDefault()
-    val time = remember(now, is24h) { SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", locale).format(Date(now)) }
-    val dateLine = remember(now, is24h) {
-        val date = SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale).format(Date(now))
-        val alarm = LauncherActions.nextAlarmWithinADay(context)?.let {
-            SimpleDateFormat(if (is24h) "HH:mm" else "h:mm a", locale).format(Date(it))
-        }
-        if (alarm != null) "$date  \u00b7  \u23F0 $alarm" else date
+    val hours = remember(now, is24h) { SimpleDateFormat(if (is24h) "HH" else "h", locale).format(Date(now)) }
+    val minutes = remember(now) { SimpleDateFormat("mm", locale).format(Date(now)) }
+    val info = remember(now, is24h, settings.showDate, settings.showBattery, settings.showAlarm) {
+        buildList {
+            if (settings.showDate) {
+                add(SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale).format(Date(now)))
+            }
+            if (settings.showBattery) {
+                val battery = context.getSystemService(BatteryManager::class.java)
+                val level = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                if (level in 0..100) add((if (battery?.isCharging == true) "\u26A1" else "") + "$level%")
+            }
+            if (settings.showAlarm) {
+                LauncherActions.nextAlarmWithinADay(context)?.let {
+                    add("\u23F0 " + SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", locale).format(Date(it)))
+                }
+            }
+        }.joinToString("  \u00b7  ")
     }
 
-    Column(modifier) {
+    val clockStyle = TextStyle(
+        color = Color.White,
+        fontFamily = settings.clockFont.family,
+        fontWeight = settings.clockFont.weight,
+        shadow = TextShadow,
+        textAlign = settings.clockAlign.text,
+    )
+    val alarms = if (interactive) Modifier.clickable { LauncherActions.openAlarms(context) } else Modifier
+    val calendar = if (interactive) Modifier.clickable { LauncherActions.openCalendar(context) } else Modifier
+
+    BoxWithConstraints(modifier) {
+        val measurer = rememberTextMeasurer()
+        val maxWidthPx = constraints.maxWidth
+        val lines = if (settings.clockStacked) listOf(hours.padStart(2, '0'), minutes) else listOf("$hours:$minutes")
+        // Shrink the clock if the chosen font and size would not fit the width.
+        val fontSize = remember(lines, settings.clockFont, settings.clockSize, maxWidthPx) {
+            var size = settings.clockSize
+            while (size > 24f) {
+                val widest = lines.maxOf { measurer.measure(it, clockStyle.copy(fontSize = size.sp)).size.width }
+                if (widest <= maxWidthPx) break
+                size -= 4f
+            }
+            size
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = settings.clockAlign.horizontal) {
+            Column(alarms, horizontalAlignment = settings.clockAlign.horizontal) {
+                lines.forEach { line ->
+                    Text(line, style = clockStyle.copy(
+                            fontSize = fontSize.sp,
+                            lineHeight = (fontSize * if (settings.clockStacked) 0.84f else 0.98f).sp,
+                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                        ), maxLines = 1)
+                }
+            }
+            if (info.isNotEmpty()) {
+                Text(
+                    info,
+                    style = TextStyle(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, shadow = TextShadow),
+                    modifier = calendar.padding(vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeekPill(peek: NotificationPeek, settings: LauncherSettings, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val n = peek.notification
+    val text = listOf(n.title, n.text).filter { it.isNotBlank() }.joinToString(": ").ifBlank { "New notification" }
+    Row(
+        modifier
+            .widthIn(max = 360.dp)
+            .background(Color.Black.copy(alpha = 0.38f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        AppIcon(peek.app.app, settings, 24.dp, showDot = false)
+        Spacer(Modifier.width(10.dp))
         Text(
-            time,
-            style = TextStyle(
-                color = Color.White,
-                fontSize = 84.sp,
-                lineHeight = 88.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-2).sp,
-                shadow = TextShadow,
-            ),
-            modifier = Modifier.clickable { LauncherActions.openAlarms(context) },
-        )
-        Text(
-            dateLine,
-            style = TextStyle(color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium, shadow = TextShadow),
-            modifier = Modifier.clickable { LauncherActions.openCalendar(context) }.padding(vertical = 4.dp),
+            text,
+            style = TextStyle(color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun SearchButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SearchButton(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color(0xFFD6D6D6).copy(alpha = 0.92f),
-        modifier = modifier.size(64.dp),
+        color = Color.White.copy(alpha = 0.16f),
+        modifier = Modifier.fillMaxSize(),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Search, contentDescription = "Search apps", tint = Color(0xFF1E1E1E))
+            Icon(Icons.Default.Search, contentDescription = "Search apps", tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

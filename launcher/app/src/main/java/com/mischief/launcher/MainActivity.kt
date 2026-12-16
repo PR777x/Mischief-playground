@@ -8,7 +8,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.mischief.launcher.ui.LauncherScreen
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.mischief.launcher.ui.LauncherTheme
+import com.mischief.launcher.ui.rememberAccent
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** The home screen. */
@@ -24,7 +27,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent {
-            LauncherTheme {
+            val state by launcherApp.prefs.state.collectAsState()
+            LauncherTheme(accent = rememberAccent(state.settings)) {
                 LauncherScreen(homePresses = homePresses)
             }
         }

@@ -87,7 +87,7 @@ fun AppActionsSheet(
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(entry.app, settings.iconStyle, 36.dp, showDot = false)
+                AppIcon(entry.app, settings, 40.dp, showDot = false)
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(entry.label, style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -110,8 +110,8 @@ fun AppActionsSheet(
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.1f))
             }
             SheetRow(if (onHome) "Remove from home" else "Add to home", Icons.Default.Home) { onAction(AppAction.ToggleHome) }
-            if (onHome && canMoveUp) SheetRow("Move up", Icons.Default.KeyboardArrowUp) { onAction(AppAction.MoveUp) }
-            if (onHome && canMoveDown) SheetRow("Move down", Icons.Default.KeyboardArrowDown) { onAction(AppAction.MoveDown) }
+            if (onHome && canMoveUp) SheetRow("Move earlier on the arc", Icons.Default.KeyboardArrowUp) { onAction(AppAction.MoveUp) }
+            if (onHome && canMoveDown) SheetRow("Move later on the arc", Icons.Default.KeyboardArrowDown) { onAction(AppAction.MoveDown) }
             SheetRow("Rename", Icons.Default.Edit) { onAction(AppAction.Rename) }
             if (folderName != null) {
                 SheetRow("Remove from $folderName", Icons.Default.Close) { onAction(AppAction.RemoveFromFolder) }
@@ -149,8 +149,8 @@ fun FolderActionsSheet(
             )
             SheetRow("Open", Icons.AutoMirrored.Filled.ArrowForward) { onAction(FolderAction.Open) }
             SheetRow(if (onHome) "Remove from home" else "Add to home", Icons.Default.Home) { onAction(FolderAction.ToggleHome) }
-            if (onHome && canMoveUp) SheetRow("Move up", Icons.Default.KeyboardArrowUp) { onAction(FolderAction.MoveUp) }
-            if (onHome && canMoveDown) SheetRow("Move down", Icons.Default.KeyboardArrowDown) { onAction(FolderAction.MoveDown) }
+            if (onHome && canMoveUp) SheetRow("Move earlier on the arc", Icons.Default.KeyboardArrowUp) { onAction(FolderAction.MoveUp) }
+            if (onHome && canMoveDown) SheetRow("Move later on the arc", Icons.Default.KeyboardArrowDown) { onAction(FolderAction.MoveDown) }
             SheetRow("Rename", Icons.Default.Edit) { onAction(FolderAction.Rename) }
             SheetRow("Delete folder", Icons.Default.Delete) { onAction(FolderAction.Delete) }
         }
@@ -196,7 +196,7 @@ fun AppListSheet(
                 AppRow(
                     entry = app,
                     settings = settings,
-                    notifications = notifications[app.notificationKey].orEmpty(),
+                    hasNotification = notifications[app.notificationKey].orEmpty().isNotEmpty(),
                     onClick = { onAppClick(app) },
                     onLongClick = { onAppLongClick(app) },
                 )

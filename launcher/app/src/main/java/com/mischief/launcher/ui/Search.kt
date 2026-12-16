@@ -34,10 +34,13 @@ fun matchScore(label: String, query: String): Int? {
     return if (matched == q.length) 4 else null
 }
 
-/** Items that match, best first; ties keep their original (alphabetical) order. */
-fun <T> rankByQuery(items: List<T>, query: String, label: (T) -> String): List<T> =
-    items.mapNotNull { item -> matchScore(label(item), query)?.let { item to it } }
-        .sortedBy { it.second }
+/**
+ * Items that match, best first. Among equally good matches, the one with the higher
+ * [boost] (how often you open it) wins; then the original (alphabetical) order.
+ */
+fun <T> rankByQuery(items: List<T>, query: String, boost: (T) -> Int = { 0 }, label: (T) -> String): List<T> =
+    items.mapNotNull { item -> matchScore(label(item), query)?.let { Triple(item, it, boost(item)) } }
+        .sortedWith(compareBy<Triple<T, Int, Int>> { it.second }.thenByDescending { it.third })
         .map { it.first }
 
 /** The drawer section an app belongs to: its first letter, or "#" for digits and symbols. */

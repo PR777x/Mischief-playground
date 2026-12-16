@@ -26,6 +26,16 @@ class SearchTest {
     }
 
     @Test
+    fun usageBreaksTies() {
+        // All three start with "s": the most-used comes first, the rest stay alphabetical.
+        val uses = mapOf("Spotify" to 9)
+        assertEquals(
+            listOf("Spotify", "Settings", "Slack"),
+            rankByQuery(listOf("Settings", "Slack", "Spotify"), "s", boost = { uses[it] ?: 0 }) { it },
+        )
+    }
+
+    @Test
     fun ignoresCaseAndAccents() {
         assertEquals(0, matchScore("Café Rio", "CAFE"))
     }

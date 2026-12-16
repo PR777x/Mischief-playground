@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,9 +128,14 @@ private fun browseModel(entries: List<AppEntry>, folders: List<HomeEntry.FolderE
     return DrawerModel(items, index)
 }
 
-private fun searchModel(entries: List<AppEntry>, folders: List<HomeEntry.FolderEntry>, query: String): DrawerModel {
+private fun searchModel(
+    entries: List<AppEntry>,
+    folders: List<HomeEntry.FolderEntry>,
+    query: String,
+    usage: Map<String, Int>,
+): DrawerModel {
     val items = ArrayList<DrawerItem>()
-    rankByQuery(entries, query) { it.label }.forEach { items += DrawerItem.App(it) }
+    rankByQuery(entries, query, boost = { usage[it.key] ?: 0 }) { it.label }.forEach { items += DrawerItem.App(it) }
     rankByQuery(folders, query) { it.folder.name }.forEach { items += DrawerItem.FolderItem(it) }
     items += DrawerItem.Action(ACTION_WEB, "Search the web for \u201c${query.trim()}\u201d", Icons.Default.Search)
     return DrawerModel(items, emptyMap())
@@ -137,6 +147,8 @@ fun DrawerScreen(
     folders: List<HomeEntry.FolderEntry>,
     notifications: Map<String, List<AppNotification>>,
     settings: LauncherSettings,
+    suggestions: List<AppEntry>,
+    usage: Map<String, Int>,
     isActive: Boolean,
     searchFocusToken: Int,
     onAppClick: (AppEntry) -> Unit,
@@ -155,8 +167,8 @@ fun DrawerScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var activeLetter by remember { mutableStateOf<String?>(null) }
 
-    val model = remember(entries, folders, query) {
-        if (query.isBlank()) browseModel(entries, folders) else searchModel(entries, folders, query)
+    val model = remember(entries, folders, query, usage) {
+        if (query.isBlank()) browseModel(entries, folders) else searchModel(entries, folders, query, usage)
     }
 
     // Leaving the drawer: start fresh next time.
@@ -168,9 +180,9 @@ fun DrawerScreen(
             listState.scrollToItem(0)
         }
     }
-    // The home screen's search button: open the keyboard.
-    LaunchedEffect(searchFocusToken) {
-        if (searchFocusToken > 0) {
+    // Search-first: the keyboard opens with the drawer (or from the home search button).
+    LaunchedEffect(isActive, searchFocusToken) {
+        if ((isActive && settings.openKeyboardInDrawer) || (isActive && searchFocusToken > 0)) {
             runCatching { focusRequester.requestFocus() }
             keyboard?.show()
         }
@@ -214,6 +226,8 @@ fun DrawerScreen(
             Row(Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
+                    // While searching, the best match sits right above the search bar.
+                    reverseLayout = query.isNotBlank(),
                     modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(hideKeyboardOnScroll),
                     contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp),
                 ) {
@@ -224,14 +238,14 @@ fun DrawerScreen(
                             is DrawerItem.App -> AppRow(
                                 entry = item.entry,
                                 settings = settings,
-                                notifications = notifications[item.entry.notificationKey].orEmpty(),
+                                hasNotification = notifications[item.entry.notificationKey].orEmpty().isNotEmpty(),
                                 onClick = { onAppClick(item.entry) },
                                 onLongClick = { onAppLongClick(item.entry) },
                             )
                             is DrawerItem.FolderItem -> FolderRow(
                                 folder = item.folder,
                                 settings = settings,
-                                notifications = notifications,
+                                hasNotification = item.folder.hasNotification(notifications),
                                 onClick = { onFolderClick(item.folder) },
                                 onLongClick = { onFolderLongClick(item.folder) },
                             )
@@ -239,7 +253,7 @@ fun DrawerScreen(
                         }
                     }
                 }
-                if (query.isBlank() && model.letterIndex.size > 1) {
+                if (query.isBlank() && settings.showLetterStrip && model.letterIndex.size > 1) {
                     AlphabetScroller(
                         letters = model.letterIndex.keys.toList(),
                         activeLetter = activeLetter,
@@ -253,6 +267,9 @@ fun DrawerScreen(
                 }
             }
             activeLetter?.let { LetterBubble(it, Modifier.align(Alignment.CenterEnd).padding(end = 64.dp)) }
+        }
+        if (query.isBlank() && suggestions.isNotEmpty()) {
+            SuggestionRow(suggestions, settings, onAppClick, onAppLongClick)
         }
         SearchField(
             query = query,
@@ -288,7 +305,7 @@ private fun ActionRow(label: String, icon: ImageVector, scale: Float, onClick: (
 
 @Composable
 private fun LetterBubble(letter: String, modifier: Modifier = Modifier) {
-    Box(modifier.size(76.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
+    Box(modifier.size(76.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
         Text(letter, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -319,7 +336,7 @@ private fun SearchField(
                     onValueChange = onQueryChange,
                     singleLine = true,
                     textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                    cursorBrush = SolidColor(Accent),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { onGo() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
@@ -332,6 +349,36 @@ private fun SearchField(
             }
             IconButton(onClick = onSettings) {
                 Icon(Icons.Default.Settings, contentDescription = "Launcher settings", tint = Color.White.copy(alpha = 0.7f))
+            }
+        }
+    }
+}
+
+/** Your most-used apps, as chips right above the search bar. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SuggestionRow(
+    apps: List<AppEntry>,
+    settings: LauncherSettings,
+    onAppClick: (AppEntry) -> Unit,
+    onAppLongClick: (AppEntry) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        items(apps, key = { it.key }) { app ->
+            Row(
+                Modifier
+                    .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+                    .combinedClickable(onClick = { onAppClick(app) }, onLongClick = { onAppLongClick(app) })
+                    .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppIcon(app.app, settings, 26.dp, showDot = false)
+                Spacer(Modifier.width(8.dp))
+                Text(app.label, color = Color.White, fontSize = 14.sp, maxLines = 1)
             }
         }
     }
