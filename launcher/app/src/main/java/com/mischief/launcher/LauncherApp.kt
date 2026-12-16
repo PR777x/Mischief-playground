@@ -1,0 +1,36 @@
+package com.mischief.launcher
+
+import android.app.Application
+import android.content.Context
+import com.mischief.launcher.data.AppRepository
+import com.mischief.launcher.data.IconLoader
+import com.mischief.launcher.data.LauncherPrefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+
+/** Holds the launcher's long-lived singletons. Reach it with [Context.launcherApp]. */
+class LauncherApp : Application() {
+    lateinit var repository: AppRepository
+        private set
+    lateinit var prefs: LauncherPrefs
+        private set
+    lateinit var icons: IconLoader
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = LauncherPrefs(this)
+        repository = AppRepository(this)
+        icons = IconLoader(this, repository)
+        // An installed or updated app may have a new icon: drop cached ones.
+        scope.launch { repository.apps.drop(1).collect { icons.clear() } }
+    }
+}
+
+val Context.launcherApp: LauncherApp
+    get() = applicationContext as LauncherApp

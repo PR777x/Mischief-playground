@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three stacked bars: a list of apps, getting shorter like a waterfall. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40,38 H70 A3.5,3.5 0 0 1 70,45 H40 A3.5,3.5 0 0 1 40,38 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40,50.5 H60 A3.5,3.5 0 0 1 60,57.5 H40 A3.5,3.5 0 0 1 40,50.5 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40,63 H50 A3.5,3.5 0 0 1 50,70 H40 A3.5,3.5 0 0 1 40,63 Z" />
+</vector>

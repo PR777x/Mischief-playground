@@ -1,0 +1,338 @@
+package com.mischief.launcher.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.notifications.AppNotification
+import com.mischief.launcher.util.LauncherActions
+import kotlinx.coroutines.launch
+
+private const val ACTION_RECENT = "recent"
+private const val ACTION_SETTINGS = "settings"
+private const val ACTION_WEB = "web"
+
+private sealed interface DrawerItem {
+    val id: String
+
+    data class Header(val letter: String) : DrawerItem {
+        override val id: String get() = "h:$letter"
+    }
+
+    data class Title(val text: String) : DrawerItem {
+        override val id: String get() = "t:$text"
+    }
+
+    data class App(val entry: AppEntry) : DrawerItem {
+        override val id: String get() = "a:${entry.key}"
+    }
+
+    data class FolderItem(val folder: HomeEntry.FolderEntry) : DrawerItem {
+        override val id: String get() = "f:${folder.folder.id}"
+    }
+
+    data class Action(val action: String, val label: String, val icon: ImageVector) : DrawerItem {
+        override val id: String get() = "x:$action"
+    }
+}
+
+private class DrawerModel(val items: List<DrawerItem>, val letterIndex: Map<String, Int>)
+
+/** A-Z with letter headers, then folders, then launcher items. */
+private fun browseModel(entries: List<AppEntry>, folders: List<HomeEntry.FolderEntry>): DrawerModel {
+    val items = ArrayList<DrawerItem>()
+    val index = LinkedHashMap<String, Int>()
+    val groups = entries.groupBy { sectionLetter(it.label) }
+    // groupBy keeps the alphabetical order; move the "#" group to the end.
+    for (letter in groups.keys.sortedBy { if (it == "#") 1 else 0 }) {
+        index[letter] = items.size
+        items += DrawerItem.Header(letter)
+        groups.getValue(letter).forEach { items += DrawerItem.App(it) }
+    }
+    if (folders.isNotEmpty()) {
+        items += DrawerItem.Title("Folders")
+        folders.forEach { items += DrawerItem.FolderItem(it) }
+    }
+    items += DrawerItem.Title("Launcher")
+    items += DrawerItem.Action(ACTION_RECENT, "Recently installed", Icons.Default.Refresh)
+    items += DrawerItem.Action(ACTION_SETTINGS, "Launcher settings", Icons.Default.Settings)
+    return DrawerModel(items, index)
+}
+
+private fun searchModel(entries: List<AppEntry>, folders: List<HomeEntry.FolderEntry>, query: String): DrawerModel {
+    val items = ArrayList<DrawerItem>()
+    rankByQuery(entries, query) { it.label }.forEach { items += DrawerItem.App(it) }
+    rankByQuery(folders, query) { it.folder.name }.forEach { items += DrawerItem.FolderItem(it) }
+    items += DrawerItem.Action(ACTION_WEB, "Search the web for \u201c${query.trim()}\u201d", Icons.Default.Search)
+    return DrawerModel(items, emptyMap())
+}
+
+@Composable
+fun DrawerScreen(
+    entries: List<AppEntry>,
+    folders: List<HomeEntry.FolderEntry>,
+    notifications: Map<String, List<AppNotification>>,
+    settings: LauncherSettings,
+    isActive: Boolean,
+    searchFocusToken: Int,
+    onAppClick: (AppEntry) -> Unit,
+    onAppLongClick: (AppEntry) -> Unit,
+    onFolderClick: (HomeEntry.FolderEntry) -> Unit,
+    onFolderLongClick: (HomeEntry.FolderEntry) -> Unit,
+    onRecentClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var activeLetter by remember { mutableStateOf<String?>(null) }
+
+    val model = remember(entries, folders, query) {
+        if (query.isBlank()) browseModel(entries, folders) else searchModel(entries, folders, query)
+    }
+
+    // Leaving the drawer: start fresh next time.
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            query = ""
+            focusManager.clearFocus()
+            keyboard?.hide()
+            listState.scrollToItem(0)
+        }
+    }
+    // The home screen's search button: open the keyboard.
+    LaunchedEffect(searchFocusToken) {
+        if (searchFocusToken > 0) {
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
+    LaunchedEffect(query) {
+        if (query.isNotEmpty()) listState.scrollToItem(0)
+    }
+    val hideKeyboardOnScroll = remember(keyboard) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) keyboard?.hide()
+                return Offset.Zero
+            }
+        }
+    }
+
+    fun runAction(action: String) {
+        when (action) {
+            ACTION_RECENT -> onRecentClick()
+            ACTION_SETTINGS -> onSettingsClick()
+            ACTION_WEB -> LauncherActions.webSearch(context, query)
+        }
+    }
+
+    fun openFirstResult() {
+        when (val first = model.items.firstOrNull()) {
+            is DrawerItem.App -> onAppClick(first.entry)
+            is DrawerItem.FolderItem -> onFolderClick(first.folder)
+            is DrawerItem.Action -> runAction(first.action)
+            else -> Unit
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Row(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(hideKeyboardOnScroll),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp),
+                ) {
+                    items(model.items, key = { it.id }, contentType = { it::class }) { item ->
+                        when (item) {
+                            is DrawerItem.Header -> SectionLabel(item.letter, Modifier.padding(start = 28.dp, top = 18.dp, bottom = 2.dp))
+                            is DrawerItem.Title -> SectionLabel(item.text, Modifier.padding(start = 28.dp, top = 28.dp, bottom = 2.dp))
+                            is DrawerItem.App -> AppRow(
+                                entry = item.entry,
+                                settings = settings,
+                                notifications = notifications[item.entry.notificationKey].orEmpty(),
+                                onClick = { onAppClick(item.entry) },
+                                onLongClick = { onAppLongClick(item.entry) },
+                            )
+                            is DrawerItem.FolderItem -> FolderRow(
+                                folder = item.folder,
+                                settings = settings,
+                                notifications = notifications,
+                                onClick = { onFolderClick(item.folder) },
+                                onLongClick = { onFolderLongClick(item.folder) },
+                            )
+                            is DrawerItem.Action -> ActionRow(item.label, item.icon, settings.textScale) { runAction(item.action) }
+                        }
+                    }
+                }
+                if (query.isBlank() && model.letterIndex.size > 1) {
+                    AlphabetScroller(
+                        letters = model.letterIndex.keys.toList(),
+                        activeLetter = activeLetter,
+                        onActiveLetterChange = { letter ->
+                            activeLetter = letter
+                            val index = letter?.let { model.letterIndex[it] }
+                            if (index != null) scope.launch { listState.scrollToItem(index) }
+                        },
+                        modifier = Modifier.width(36.dp).fillMaxHeight().padding(vertical = 24.dp),
+                    )
+                }
+            }
+            activeLetter?.let { LetterBubble(it, Modifier.align(Alignment.CenterEnd).padding(end = 64.dp)) }
+        }
+        SearchField(
+            query = query,
+            onQueryChange = { query = it },
+            focusRequester = focusRequester,
+            onGo = ::openFirstResult,
+            onSettings = onSettingsClick,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = TextStyle(color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, shadow = TextShadow),
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ActionRow(label: String, icon: ImageVector, scale: Float, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 28.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size((30 * scale).dp).padding(3.dp))
+        Spacer(Modifier.width(20.dp))
+        Text(label, style = labelStyle(scale))
+    }
+}
+
+@Composable
+private fun LetterBubble(letter: String, modifier: Modifier = Modifier) {
+    Box(modifier.size(76.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
+        Text(letter, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    focusRequester: FocusRequester,
+    onGo: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().height(54.dp),
+        shape = RoundedCornerShape(27.dp),
+        color = Color(0xFF1C1C1C).copy(alpha = 0.94f),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp, end = 4.dp)) {
+            Icon(Icons.Default.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f))
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text("Search apps", color = Color.White.copy(alpha = 0.45f), fontSize = 16.sp)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    cursorBrush = SolidColor(Accent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { onGo() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = Color.White.copy(alpha = 0.7f))
+                }
+            }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Launcher settings", tint = Color.White.copy(alpha = 0.7f))
+            }
+        }
+    }
+}
