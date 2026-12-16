@@ -5,17 +5,13 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,8 +37,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.mischief.launcher.data.Hand
+import com.mischief.launcher.data.HAnchor
 import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.data.VAnchor
 import com.mischief.launcher.notifications.AppNotification
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -56,18 +54,18 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // Angles are in radians, counterclockwise with y pointing up: PI/2 is straight up from
-// the pivot, PI is straight left. The arc is laid out for the right thumb and mirrored
-// for the left.
+// the pivot, PI is straight left. The arc is laid out around the bottom-right corner
+// ("canonical" coordinates) and mirrored for the other corners.
 private const val DEG = (PI / 180).toFloat()
 private const val ARC_START = 93f * DEG
 private const val ARC_END = 177f * DEG
 
 /**
- * Home-screen favorites on a quarter circle around the bottom corner, under the thumb.
+ * Home-screen favorites on a quarter circle around a corner of the screen (bottom right by
+ * default, under the right thumb).
  * With more icons than fit, drag along the arc to spin it; it flings and settles on a slot.
  * [pivotContent] is drawn at the arc's center (the search button).
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ThumbArc(
     entries: List<HomeEntry>,
@@ -94,8 +92,10 @@ fun ThumbArc(
     BoxWithConstraints(modifier) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
-        val mirrored = settings.hand == Hand.LEFT
-        // Pivot and radius in "right-hand" coordinates; mirrored at draw time.
+        // A center anchor has no corner: the arc falls back to the right / bottom.
+        val mirrorX = settings.appsH == HAnchor.LEFT
+        val mirrorY = settings.appsV == VAnchor.TOP
+        // Pivot and radius in canonical coordinates; mirrored at draw time.
         val pivot = Offset(w - inset, h - inset)
         val radius = min(w * settings.arcSize, h - inset - iconPx * 0.6f).coerceAtLeast(iconPx * 2.5f)
         val step = (iconPx * 1.55f) / radius
@@ -107,7 +107,7 @@ fun ThumbArc(
         val fade = step * 0.7f
         LaunchedEffect(maxScroll) { if (scroll > maxScroll) scroll = maxScroll }
 
-        val geometry = rememberUpdatedState(ArcGeometry(pivot, radius, step, maxScroll, mirrored, w, iconPx * 1.1f))
+        val geometry = rememberUpdatedState(ArcGeometry(pivot, radius, step, maxScroll, mirrorX, mirrorY, w, h, iconPx * 1.1f))
 
         fun angleAt(i: Int) = ARC_START + pad + i * step - scroll
 
@@ -120,7 +120,7 @@ fun ThumbArc(
         fun positionFor(angle: Float): Offset {
             val x = pivot.x + radius * cos(angle)
             val y = pivot.y - radius * sin(angle)
-            return Offset(if (mirrored) w - x else x, y)
+            return Offset(if (mirrorX) w - x else x, if (mirrorY) h - y else y)
         }
 
         Box(
@@ -128,13 +128,13 @@ fun ThumbArc(
                 .matchParentSize()
                 .drawBehind {
                     if (!settings.arcTrack) return@drawBehind
-                    val center = Offset(if (mirrored) w - pivot.x else pivot.x, pivot.y)
-                    val topLeft = Offset(center.x - radius, center.y - radius)
+                    val topLeft = Offset(pivot.x - radius, pivot.y - radius)
                     val arcSize = Size(radius * 2, radius * 2)
                     val stroke = 1.5.dp.toPx()
                     // drawArc measures degrees clockwise from 3 o'clock with y down.
-                    fun composeStart(from: Float, to: Float): Float =
-                        if (mirrored) -(PI.toFloat() - from) / DEG else -to / DEG
+                    fun composeStart(from: Float, to: Float): Float = -to / DEG
+                    // Draw in canonical coordinates, mirrored like the icons.
+                    scale(if (mirrorX) -1f else 1f, if (mirrorY) -1f else 1f, pivot = Offset(w / 2, h / 2)) {
                     drawArc(
                         color = Color.White.copy(alpha = 0.14f),
                         startAngle = composeStart(ARC_START, ARC_END),
@@ -158,13 +158,14 @@ fun ThumbArc(
                             style = Stroke(stroke * 2, cap = StrokeCap.Round),
                         )
                     }
+                    }
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val g = geometry.value
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (g.maxScroll <= 0f) return@awaitEachGesture
-                        val start = g.toRightHand(down.position)
+                        val start = g.toCanonical(down.position)
                         val distance = hypot(start.x - g.pivot.x, start.y - g.pivot.y)
                         // Only touches on the ring spin it; elsewhere the pager gets the swipe.
                         if (abs(distance - g.radius) > g.band) return@awaitEachGesture
@@ -179,7 +180,7 @@ fun ThumbArc(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
-                            val angle = g.angleOf(g.toRightHand(change.position))
+                            val angle = g.angleOf(g.toCanonical(change.position))
                             if (!dragging) {
                                 moved += (change.position - change.previousPosition).getDistance()
                                 if (moved < viewConfiguration.touchSlop) continue
@@ -219,8 +220,16 @@ fun ThumbArc(
 
         entries.forEachIndexed { index, entry ->
             key(entry.key) {
-                Box(
-                    Modifier
+                HomeEntryButton(
+                    entry = entry,
+                    settings = settings,
+                    notifications = notifications,
+                    iconSize = iconSize,
+                    onAppClick = onAppClick,
+                    onAppLongClick = onAppLongClick,
+                    onFolderClick = onFolderClick,
+                    onFolderLongClick = onFolderLongClick,
+                    modifier = Modifier
                         .offset {
                             val angle = angleAt(index)
                             if (alphaFor(angle) <= 0f) {
@@ -235,48 +244,15 @@ fun ThumbArc(
                             alpha = a
                             scaleX = 0.6f + 0.4f * a
                             scaleY = 0.6f + 0.4f * a
-                        }
-                        .size(iconSize)
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = false, radius = iconSize * 0.7f),
-                            onClick = {
-                                when (entry) {
-                                    is HomeEntry.App -> onAppClick(entry.entry)
-                                    is HomeEntry.FolderEntry -> onFolderClick(entry)
-                                }
-                            },
-                            onLongClick = {
-                                when (entry) {
-                                    is HomeEntry.App -> onAppLongClick(entry.entry)
-                                    is HomeEntry.FolderEntry -> onFolderLongClick(entry)
-                                }
-                            },
-                        ),
-                ) {
-                    when (entry) {
-                        is HomeEntry.App -> AppIcon(
-                            entry.entry.app,
-                            settings,
-                            iconSize,
-                            showDot = settings.showNotificationDots &&
-                                notifications[entry.entry.notificationKey].orEmpty().isNotEmpty(),
-                        )
-                        is HomeEntry.FolderEntry -> FolderIcon(
-                            entry,
-                            settings,
-                            iconSize,
-                            showDot = settings.showNotificationDots && entry.hasNotification(notifications),
-                        )
-                    }
-                }
+                        },
+                )
             }
         }
 
         // The pivot: the arc wraps around whatever goes here.
         Box(
             Modifier.offset {
-                val c = Offset(if (mirrored) w - pivot.x else pivot.x, pivot.y)
+                val c = Offset(if (mirrorX) w - pivot.x else pivot.x, if (mirrorY) h - pivot.y else pivot.y)
                 IntOffset(c.x.roundToInt(), c.y.roundToInt())
             },
         ) {
@@ -290,11 +266,13 @@ private class ArcGeometry(
     val radius: Float,
     val step: Float,
     val maxScroll: Float,
-    val mirrored: Boolean,
+    val mirrorX: Boolean,
+    val mirrorY: Boolean,
     val width: Float,
+    val height: Float,
     /** How far from the ring a touch may land and still spin it. */
     val band: Float,
 ) {
-    fun toRightHand(p: Offset) = if (mirrored) Offset(width - p.x, p.y) else p
+    fun toCanonical(p: Offset) = Offset(if (mirrorX) width - p.x else p.x, if (mirrorY) height - p.y else p.y)
     fun angleOf(p: Offset) = atan2(pivot.y - p.y, p.x - pivot.x)
 }

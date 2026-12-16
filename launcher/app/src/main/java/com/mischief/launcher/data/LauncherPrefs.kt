@@ -22,8 +22,12 @@ enum class IconShape { BARE, CIRCLE, SQUIRCLE, OUTLINE }
 enum class ClockFont { BEBAS, ANTON, RIGHTEOUS, MONOTON, CREEPSTER, MAJOR_MONO, SYSTEM_BOLD, SYSTEM_LIGHT }
 enum class ClockAlign { START, CENTER, END }
 
-/** Which thumb the home-screen arc is built for. */
-enum class Hand { RIGHT, LEFT }
+/** How the home-screen apps are laid out. */
+enum class HomeLayout { ARC, COLUMN, ROW }
+
+/** Where on the screen the home-screen apps sit. The arc only uses the corners. */
+enum class HAnchor { LEFT, CENTER, RIGHT }
+enum class VAnchor { TOP, CENTER, BOTTOM }
 
 data class Folder(val id: String, val name: String, val apps: List<String>)
 
@@ -46,7 +50,9 @@ data class LauncherSettings(
     val showBattery: Boolean = false,
     val showAlarm: Boolean = true,
     // Home
-    val hand: Hand = Hand.RIGHT,
+    val homeLayout: HomeLayout = HomeLayout.ARC,
+    val appsH: HAnchor = HAnchor.RIGHT,
+    val appsV: VAnchor = VAnchor.BOTTOM,
     val arcSize: Float = 0.82f,
     val arcTrack: Boolean = true,
     val showSearchButton: Boolean = true,
@@ -201,7 +207,9 @@ class LauncherPrefs(context: Context) {
             put("showDate", st.showDate)
             put("showBattery", st.showBattery)
             put("showAlarm", st.showAlarm)
-            put("hand", st.hand.name)
+            put("homeLayout", st.homeLayout.name)
+            put("appsH", st.appsH.name)
+            put("appsV", st.appsV.name)
             put("arcSize", st.arcSize.toDouble())
             put("arcTrack", st.arcTrack)
             put("showSearchButton", st.showSearchButton)
@@ -232,7 +240,10 @@ class LauncherPrefs(context: Context) {
                 showDate = bool("showDate", d.showDate),
                 showBattery = bool("showBattery", d.showBattery),
                 showAlarm = bool("showAlarm", d.showAlarm),
-                hand = enumOr(o.optString("hand"), d.hand),
+                homeLayout = enumOr(o.optString("homeLayout"), d.homeLayout),
+                // Older versions saved only which thumb the arc was for.
+                appsH = enumOr(o.optString("appsH"), if (o.optString("hand") == "LEFT") HAnchor.LEFT else d.appsH),
+                appsV = enumOr(o.optString("appsV"), d.appsV),
                 arcSize = float("arcSize", d.arcSize),
                 arcTrack = bool("arcTrack", d.arcTrack),
                 showSearchButton = bool("showSearchButton", d.showSearchButton),

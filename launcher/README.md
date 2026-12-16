@@ -1,27 +1,38 @@
 # Mischief Launcher
 
-A clean, mostly-empty Android home screen that you can make your own. A big clock up top,
-your favorite apps as icons on a curved arc right under your thumb, and everything else
-one swipe away behind a search bar. Colors, icons and the clock are all customizable.
+A clean, mostly-empty Android home screen that you can make your own. A big clock, your
+favorite apps as a few icons tucked wherever you like (on a curved arc under your thumb,
+or in a slim column or row along any edge), and everything else one swipe away behind a
+search bar. Layout, colors, icons and the clock are all customizable.
 It's your own code, so you can keep adding to it.
 
 Kotlin + Jetpack Compose, no third-party libraries. Android 8.0+ (API 26).
 
-| Ember (default) | Neon, left-handed | Carnival | Drawer | Customize |
+| Arc (default) | Arc, bottom left, Neon | Arc, top right | Column, middle left | Row, bottom |
 |---|---|---|---|---|
-| ![](docs/home-ember.png) | ![](docs/home-neon.png) | ![](docs/home-carnival.png) | ![](docs/drawer.png) | ![](docs/settings.png) |
+| ![](docs/home-ember.png) | ![](docs/home-neon.png) | ![](docs/arc-top.png) | ![](docs/column-left.png) | ![](docs/row-bottom.png) |
 
-*These previews are rendered off-device with stand-in icons. On your phone the arc shows
-your real apps' icons.*
+| Drawer | Picking the layout |
+|---|---|
+| ![](docs/drawer.png) | ![](docs/settings-layout.png) |
+
+*These previews are rendered off-device with stand-in icons. On your phone you see your
+real apps' icons.*
 
 ## What it does
 
-**Home screen: the thumb arc**
-- Your favorite apps sit on a curve around the bottom corner, icons only, no names.
-  Spin the arc with your thumb to scroll through more of them. It flings, snaps to each
-  icon and ticks under your finger.
-- The arc moves to the other corner for left-handed use.
-- The round search button sits where the arc pivots. Tap it to start typing straight away.
+**Home screen**
+- Your favorite apps as icons only, no names, in one of three layouts:
+  - **Arc**: a curve around a corner of the screen. Spin it with your thumb to scroll
+    through more apps. It flings, snaps to each icon and ticks under your finger.
+    The search button sits in the corner it wraps around.
+  - **Column**: a slim vertical line of icons along the left, center or right, at the
+    top, middle or bottom.
+  - **Row**: a single line of icons across the top, middle or bottom, aligned left,
+    center or right.
+- Columns and rows only take the room their icons need, so the rest of the wallpaper stays
+  clear. With more apps than fit they scroll, and the search button stays put at the end.
+- When your apps sit at the top, the clock moves to the bottom, out of their way.
 - A big clock over your wallpaper, in a font of your choice. Tap it for alarms, the date
   for your calendar. Optional battery and next-alarm readouts.
 - The newest notification shows as a small pill under the clock. Tap it to open it.
@@ -41,11 +52,11 @@ your real apps' icons.*
 
 **Long-press any app**
 - Its own shortcuts (e.g. "New message"), when this is your default launcher.
-- Add to / remove from the arc, move earlier / later on the arc, rename, add to folder,
-  hide, app info, uninstall.
+- Add to / remove from home, move earlier / later, rename, add to folder, hide,
+  app info, uninstall.
 
 **Folders** are pop-up lists. Make one from an app's long-press menu ("Add to folder").
-On the arc a folder shows as a little grid of its first four icons.
+On the home screen a folder shows as a little grid of its first four icons.
 
 ## Customize
 
@@ -60,8 +71,9 @@ A live preview at the top shows each change as you make it.
   outline), size, and an optional glow in the accent color.
 - **Clock**: 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
   (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines.
-- **Home arc**: right or left hand, arc size, show the arc line, search button,
-  swipe down for notifications.
+- **Home layout**: arc, column or row, and where it goes. Tap a spot on the little phone
+  (any of 9 for a column or row, a corner for the arc). Arc size and arc line, search
+  button, swipe down for notifications.
 - **App drawer**: keyboard on open, letter strip, text size.
 - **Notifications** and **hidden apps**.
 
@@ -119,7 +131,8 @@ app/src/main/java/com/mischief/launcher/
   ui/
     LauncherScreen.kt          home + drawer pager, menus and dialogs wiring
     HomeScreen.kt              clock, notification pill, swipe-down, search button
-    ThumbArc.kt                the arc: layout, spin / fling / snap, arc line
+    ThumbArc.kt                the arc: layout in any corner, spin / fling / snap, arc line
+    IconStrip.kt               the column / row layouts and the shared icon button
     DrawerScreen.kt            suggestions, search bar, A–Z list
     AlphabetScroller.kt        the letter strip
     Components.kt              app icons (colors, shapes, glow), rows, folders
@@ -149,6 +162,7 @@ Roughly easiest first:
   swipe left/right on home to open chosen apps.
 - **Drag to reorder** icons on the arc, in place of Move earlier / later.
 - **Two arcs**: a smaller inner ring for a second set of apps.
+- **Labels in column / row**: optional app names next to the icons.
 - **Icon packs**: read the `appfilter.xml` of installed icon packs.
 - **Widgets**: host one widget on the home screen with `AppWidgetHost`.
 - **Backup / restore** of your setup: export `LauncherPrefs` JSON to a file.

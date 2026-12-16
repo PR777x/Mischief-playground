@@ -58,7 +58,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFormat
+import com.mischief.launcher.data.HomeLayout
 import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.data.VAnchor
 import com.mischief.launcher.notifications.AppNotification
 import com.mischief.launcher.util.LauncherActions
 import kotlinx.coroutines.delay
@@ -101,34 +103,64 @@ fun HomeScreen(
         // and passes pull-ups on to the pager, which opens the drawer.
         Box(Modifier.fillMaxSize().nestedScroll(swipeDown).verticalScroll(rememberScrollState())) {
             Column(Modifier.fillMaxWidth().height(pageHeight).systemBarsPadding()) {
-                Spacer(Modifier.height(pageHeight * 0.07f))
-                ClockHeader(settings, Modifier.fillMaxWidth().padding(horizontal = 28.dp))
-                if (peek != null && settings.showNotificationPeek) {
-                    PeekPill(
-                        peek = peek,
+                // Apps along the top push the clock down to the bottom, out of their way.
+                val appsOnTop = settings.appsV == VAnchor.TOP
+                val clock: @Composable () -> Unit = {
+                    ClockHeader(settings, Modifier.fillMaxWidth().padding(horizontal = 28.dp))
+                    if (peek != null && settings.showNotificationPeek) {
+                        PeekPill(
+                            peek = peek,
+                            settings = settings,
+                            onClick = { onPeekClick(peek) },
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp).align(settings.clockAlign.horizontal),
+                        )
+                    }
+                    if (entries.isEmpty()) {
+                        Text(
+                            "Swipe up for all apps. Long-press one and pick \u201cAdd to home\u201d.",
+                            style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, shadow = TextShadow),
+                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 16.dp),
+                        )
+                    }
+                }
+                if (!appsOnTop) {
+                    Spacer(Modifier.height(pageHeight * 0.07f))
+                    clock()
+                }
+                val search: (@Composable () -> Unit)? =
+                    if (settings.showSearchButton) ({ SearchButton(onSearchClick) }) else null
+                val appsArea = Modifier.weight(1f).fillMaxWidth()
+                when (settings.homeLayout) {
+                    HomeLayout.ARC -> ThumbArc(
+                        entries = entries,
                         settings = settings,
-                        onClick = { onPeekClick(peek) },
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp).align(settings.clockAlign.horizontal),
+                        notifications = notifications,
+                        onAppClick = onAppClick,
+                        onAppLongClick = onAppLongClick,
+                        onFolderClick = onFolderClick,
+                        onFolderLongClick = onFolderLongClick,
+                        modifier = appsArea,
+                        pivotContent = { search?.invoke() },
                     )
+                    HomeLayout.COLUMN, HomeLayout.ROW -> Box(appsArea.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        IconStrip(
+                            entries = entries,
+                            settings = settings,
+                            notifications = notifications,
+                            vertical = settings.homeLayout == HomeLayout.COLUMN,
+                            onAppClick = onAppClick,
+                            onAppLongClick = onAppLongClick,
+                            onFolderClick = onFolderClick,
+                            onFolderLongClick = onFolderLongClick,
+                            modifier = Modifier.align(settings.appsAlignment),
+                            search = search,
+                        )
+                    }
                 }
-                if (entries.isEmpty()) {
-                    Text(
-                        "Swipe up for all apps. Long-press one and pick \u201cAdd to home\u201d.",
-                        style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, shadow = TextShadow),
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 16.dp),
-                    )
+                if (appsOnTop) {
+                    clock()
+                    Spacer(Modifier.height(pageHeight * 0.06f))
                 }
-                ThumbArc(
-                    entries = entries,
-                    settings = settings,
-                    notifications = notifications,
-                    onAppClick = onAppClick,
-                    onAppLongClick = onAppLongClick,
-                    onFolderClick = onFolderClick,
-                    onFolderLongClick = onFolderLongClick,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    pivotContent = { if (settings.showSearchButton) SearchButton(onSearchClick) },
-                )
             }
         }
     }

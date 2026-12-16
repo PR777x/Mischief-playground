@@ -51,6 +51,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -66,10 +70,12 @@ import com.mischief.launcher.MainActivity
 import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFont
 import com.mischief.launcher.data.ClockFormat
-import com.mischief.launcher.data.Hand
+import com.mischief.launcher.data.HAnchor
+import com.mischief.launcher.data.HomeLayout
 import com.mischief.launcher.data.IconColor
 import com.mischief.launcher.data.IconShape
 import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.data.VAnchor
 import com.mischief.launcher.launcherApp
 import com.mischief.launcher.notifications.NotificationCenter
 import com.mischief.launcher.ui.AccentSwatches
@@ -225,18 +231,43 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { SwitchRow("Next alarm", "When one is set within a day", s.showAlarm) { v -> update { it.copy(showAlarm = v) } } }
 
             // ---- Home
-            item { SectionHeader("Home arc") }
+            item { SectionHeader("Home layout") }
             item {
-                ChoiceRow("Built for", Hand.entries, s.hand, {
+                ChoiceRow("Layout", HomeLayout.entries, s.homeLayout, {
                     when (it) {
-                        Hand.RIGHT -> "Right thumb"
-                        Hand.LEFT -> "Left thumb"
+                        HomeLayout.ARC -> "Arc"
+                        HomeLayout.COLUMN -> "Column"
+                        HomeLayout.ROW -> "Row"
                     }
-                }) { v -> update { it.copy(hand = v) } }
+                }) { v ->
+                    update {
+                        // The arc only goes in a corner: move a centered position to the nearest one.
+                        if (v == HomeLayout.ARC) {
+                            it.copy(
+                                homeLayout = v,
+                                appsH = if (it.appsH == HAnchor.CENTER) HAnchor.RIGHT else it.appsH,
+                                appsV = if (it.appsV == VAnchor.CENTER) VAnchor.BOTTOM else it.appsV,
+                            )
+                        } else {
+                            it.copy(homeLayout = v)
+                        }
+                    }
+                }
             }
-            item { SliderRow("Arc size", s.arcSize, 0.55f..0.95f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(arcSize = v) } } }
-            item { SwitchRow("Arc line", "The thin guide line and scroll marker", s.arcTrack) { v -> update { it.copy(arcTrack = v) } } }
-            item { SwitchRow("Search button", "In the corner the arc wraps around", s.showSearchButton) { v -> update { it.copy(showSearchButton = v) } } }
+            item {
+                PositionPicker(s.homeLayout, s.appsH, s.appsV) { h, v -> update { it.copy(appsH = h, appsV = v) } }
+            }
+            if (s.homeLayout == HomeLayout.ARC) {
+                item { SliderRow("Arc size", s.arcSize, 0.55f..0.95f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(arcSize = v) } } }
+                item { SwitchRow("Arc line", "The thin guide line and scroll marker", s.arcTrack) { v -> update { it.copy(arcTrack = v) } } }
+            }
+            item {
+                SwitchRow(
+                    "Search button",
+                    if (s.homeLayout == HomeLayout.ARC) "In the corner the arc wraps around" else "At the end of the ${if (s.homeLayout == HomeLayout.COLUMN) "column" else "row"}",
+                    s.showSearchButton,
+                ) { v -> update { it.copy(showSearchButton = v) } }
+            }
             item { SwitchRow("Swipe down for notifications", null, s.swipeDownForNotifications) { v -> update { it.copy(swipeDownForNotifications = v) } } }
 
             // ---- Drawer
@@ -519,4 +550,87 @@ private fun SliderRow(
         }
         Slider(value = current, onValueChange = { current = it; onDone(it) }, valueRange = range)
     }
+}
+
+/** Where the home-screen apps go: tap a spot on a little phone. The arc only takes corners. */
+@Composable
+private fun PositionPicker(layout: HomeLayout, h: HAnchor, v: VAnchor, onPick: (HAnchor, VAnchor) -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text("Position", color = Color.White, fontSize = 16.sp)
+            Text(positionLabel(h, v), color = Subtle, fontSize = 13.sp)
+            Text(
+                if (layout == HomeLayout.ARC) "Tap a corner" else "Tap where your apps should sit",
+                color = Subtle,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        Column(
+            Modifier
+                .size(width = 100.dp, height = 184.dp)
+                .border(1.5.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                .padding(6.dp),
+        ) {
+            VAnchor.entries.forEach { vv ->
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    HAnchor.entries.forEach { hh ->
+                        val allowed = layout != HomeLayout.ARC || (hh != HAnchor.CENTER && vv != VAnchor.CENTER)
+                        val selected = hh == h && vv == v
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(2.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) accent.copy(alpha = 0.25f) else Color.Transparent)
+                                .then(if (allowed) Modifier.clickable { onPick(hh, vv) } else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (allowed) LayoutGlyph(layout, hh, vv, if (selected) accent else Color.White.copy(alpha = 0.35f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Three dots in the shape of the layout: a column, a row, or a curve around the corner. */
+@Composable
+private fun LayoutGlyph(layout: HomeLayout, h: HAnchor, v: VAnchor, color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val r = 2.6.dp.toPx()
+        val w = size.width
+        val points = when (layout) {
+            HomeLayout.COLUMN -> listOf(0.15f, 0.5f, 0.85f).map { Offset(w / 2, w * it) }
+            HomeLayout.ROW -> listOf(0.15f, 0.5f, 0.85f).map { Offset(w * it, w / 2) }
+            HomeLayout.ARC -> listOf(100f, 135f, 170f).map { deg ->
+                val a = Math.toRadians(deg.toDouble())
+                val x = w + w * 0.8f * Math.cos(a).toFloat()
+                val y = w - w * 0.8f * Math.sin(a).toFloat()
+                Offset(if (h == HAnchor.LEFT) w - x else x, if (v == VAnchor.TOP) w - y else y)
+            }
+        }
+        points.forEach { drawCircle(color, r, it) }
+    }
+}
+
+private fun positionLabel(h: HAnchor, v: VAnchor): String {
+    if (h == HAnchor.CENTER && v == VAnchor.CENTER) return "Center"
+    val vertical = when (v) {
+        VAnchor.TOP -> "Top"
+        VAnchor.CENTER -> "Middle"
+        VAnchor.BOTTOM -> "Bottom"
+    }
+    val horizontal = when (h) {
+        HAnchor.LEFT -> "left"
+        HAnchor.CENTER -> "center"
+        HAnchor.RIGHT -> "right"
+    }
+    return "$vertical $horizontal"
 }
