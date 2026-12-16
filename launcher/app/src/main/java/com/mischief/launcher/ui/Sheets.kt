@@ -38,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,8 +76,9 @@ fun AppActionsSheet(
     onAction: (AppAction) -> Unit,
 ) {
     val context = LocalContext.current
-    val shortcuts by produceState(emptyList<ShortcutInfo>(), entry.key) {
-        value = withContext(Dispatchers.IO) { LauncherActions.shortcuts(context, entry.app) }
+    var shortcuts by remember(entry.key) { mutableStateOf(emptyList<ShortcutInfo>()) }
+    LaunchedEffect(entry.key) {
+        shortcuts = withContext(Dispatchers.IO) { LauncherActions.shortcuts(context, entry.app) }
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,

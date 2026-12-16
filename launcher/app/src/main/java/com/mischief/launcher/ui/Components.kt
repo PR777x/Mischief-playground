@@ -22,7 +22,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,8 +66,9 @@ fun NotificationDot(modifier: Modifier = Modifier, size: Dp = 8.dp) {
 fun AppIcon(app: AppInfo, style: IconStyle, size: Dp, showDot: Boolean, modifier: Modifier = Modifier) {
     if (style == IconStyle.NONE) return
     val loader = LocalContext.current.launcherApp.icons
-    val icon by produceState<LoadedIcon?>(loader.cached(app, style), app.key, style) {
-        value = loader.load(app, style)
+    var icon by remember(app.key, style) { mutableStateOf(loader.cached(app, style)) }
+    LaunchedEffect(app.key, style) {
+        if (icon == null) icon = loader.load(app, style)
     }
     Box(modifier.size(size)) {
         icon?.let {
