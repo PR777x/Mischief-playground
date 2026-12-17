@@ -58,6 +58,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -185,6 +193,16 @@ fun DrawerScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var activeLetter by remember { mutableStateOf<String?>(null) }
+    // The search bar can only take focus once it's "armed": by a touch on it, or when the
+    // keyboard is meant to open on its own. Nothing else (Android restoring the last focus
+    // after an app closes, or the pager settling) can bring the keyboard up.
+    var searchArmed by remember { mutableStateOf(false) }
+    fun dropSearchFocus() {
+        searchArmed = false
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (query.isEmpty()) dropSearchFocus() }
 
     val model = remember(entries, folders, query, usage, focusHidden, settings.drawerView) {
         if (query.isBlank()) browseModel(entries.filter { it.key !in focusHidden }, folders, settings.drawerView)
@@ -195,8 +213,7 @@ fun DrawerScreen(
     LaunchedEffect(isActive) {
         if (!isActive) {
             query = ""
-            focusManager.clearFocus()
-            keyboard?.hide()
+            dropSearchFocus()
             listState.scrollToItem(0)
         }
     }
@@ -209,8 +226,12 @@ fun DrawerScreen(
         val fromSearchButton = searchFocusToken != seenSearchToken
         seenSearchToken = searchFocusToken
         if (settings.openKeyboardInDrawer || fromSearchButton) {
+            searchArmed = true
+            withFrameNanos { } // let the bar become focusable first
             runCatching { focusRequester.requestFocus() }
             keyboard?.show()
+        } else {
+            dropSearchFocus()
         }
     }
     LaunchedEffect(query) {
@@ -332,6 +353,8 @@ fun DrawerScreen(
             query = query,
             onQueryChange = { query = it },
             focusRequester = focusRequester,
+            armed = searchArmed,
+            onArm = { searchArmed = true },
             onGo = ::openFirstResult,
             onSettings = onSettingsClick,
             alpha = settings.drawerSearchAlpha,
@@ -393,13 +416,21 @@ private fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     focusRequester: FocusRequester,
+    armed: Boolean,
+    onArm: () -> Unit,
     onGo: () -> Unit,
     onSettings: () -> Unit,
     alpha: Float,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth().height(54.dp),
+        modifier = modifier.fillMaxWidth().height(54.dp).pointerInput(Unit) {
+            // Sees the finger before the text field does, so a tap arms it in time to focus.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                onArm()
+            }
+        },
         shape = RoundedCornerShape(27.dp),
         color = Color(0xFF1C1C1C).copy(alpha = alpha.coerceIn(0f, 1f)),
         // A see-through bar still needs an edge to read as a search box.
@@ -420,7 +451,7 @@ private fun SearchField(
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { onGo() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    modifier = Modifier.fillMaxWidth().focusProperties { canFocus = armed }.focusRequester(focusRequester),
                 )
             }
             if (query.isNotEmpty()) {
