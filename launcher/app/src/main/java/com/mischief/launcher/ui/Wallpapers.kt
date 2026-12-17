@@ -733,7 +733,10 @@ suspend fun applyWallpaper(context: Context, style: WallpaperStyle, palette: Wal
             val (w, h) = screenPixels(context)
             val bitmap = renderWallpaper(w, h, style, palette, where)
             val flags = (if (home) WallpaperManager.FLAG_SYSTEM else 0) or (if (lock) WallpaperManager.FLAG_LOCK else 0)
-            WallpaperManager.getInstance(context).setBitmap(bitmap, null, true, flags)
+            val wm = WallpaperManager.getInstance(context)
+            wm.setBitmap(bitmap, null, true, flags)
+            // Keep a small copy so the settings preview can show the real wallpaper.
+            if (home) com.mischief.launcher.data.WallpaperSnapshot.save(context, bitmap, wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM))
             bitmap.recycle()
             true
         }.getOrDefault(false)

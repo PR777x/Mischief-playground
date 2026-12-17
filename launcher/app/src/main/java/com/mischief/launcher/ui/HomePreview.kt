@@ -42,6 +42,8 @@ fun HomeMiniature(
     background: Brush,
     height: Dp,
     modifier: Modifier = Modifier,
+    /** The real wallpaper, when known; drawn over [background], cropped to fill. */
+    wallpaper: androidx.compose.ui.graphics.ImageBitmap? = null,
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -78,6 +80,14 @@ fun HomeMiniature(
                 }
             },
     ) {
+        if (wallpaper != null) {
+            androidx.compose.foundation.Image(
+                wallpaper,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         Layout(
             content = {
                 Box(Modifier.fillMaxSize()) {

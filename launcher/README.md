@@ -151,7 +151,12 @@ colors), **Wallpaper** (matching wallpapers, rotating photos, choose your own), 
 "halo", "alphabet"): tap a result and its page opens, scrolls to it and flashes it. If
 it only shows once another option is on, that option flashes instead.
 
-The theme, wallpaper, icons, home and clock pages keep a preview pinned above the list (it never scrolls away): your real home screen in miniature,
+The theme, wallpaper, icons, home and clock pages keep a preview pinned above the list,
+drawn on your actual home wallpaper. Android 13+ doesn't let apps read the wallpaper
+image without a broad storage permission, so the launcher keeps a small copy of each
+home wallpaper it sets (drawn or rotating) and uses it while it's still the one on your
+phone. For a wallpaper set some other way, the preview uses that wallpaper's colors
+instead. It never scrolls away: your real home screen in miniature,
 laid out at full size and shrunk, beside a few icons at the exact size home draws them
 ("48 dp on your home · shrunk from 64 so all 7 fit").
 

@@ -203,7 +203,9 @@ object WallpaperRotator {
             val (w, h) = screenPixels(context)
             val photo = decode(context, uri, w, h) ?: return@runCatching false
             val bitmap = centerCrop(photo, w, h)
-            WallpaperManager.getInstance(context).setBitmap(bitmap, null, true, which)
+            val wm = WallpaperManager.getInstance(context)
+            wm.setBitmap(bitmap, null, true, which)
+            if (which and FLAG_HOME != 0) WallpaperSnapshot.save(context, bitmap, wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM))
             if (bitmap !== photo) bitmap.recycle()
             photo.recycle()
             true

@@ -1067,12 +1067,27 @@ fun SettingsScreen(onBack: () -> Unit) {
 private fun LivePreview(settings: LauncherSettings, entries: List<HomeEntry>) {
     val accent = MaterialTheme.colorScheme.primary
     val second = secondColor(settings, accent)
-    val wallpaper = Brush.verticalGradient(listOf(accent.copy(alpha = 0.45f), second.copy(alpha = 0.25f).compositeOver(Color(0xFF101010)), Color(0xFF050505)))
+    val context = LocalContext.current
+    // The real home wallpaper when the launcher knows it, else a gradient of its colors.
+    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var colors by remember { mutableStateOf(emptyList<Int>()) }
+    var resumed by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
+    val saved by com.mischief.launcher.data.WallpaperSnapshot.version.collectAsState()
+    LaunchedEffect(saved, resumed) {
+        image = com.mischief.launcher.data.WallpaperSnapshot.load(context)?.asImageBitmap()
+        colors = com.mischief.launcher.data.WallpaperSnapshot.colors(context)
+    }
+    val wallpaper = if (colors.isNotEmpty()) {
+        Brush.verticalGradient(colors.map { Color(it) } + Color(0xFF050505))
+    } else {
+        Brush.verticalGradient(listOf(accent.copy(alpha = 0.45f), second.copy(alpha = 0.25f).compositeOver(Color(0xFF101010)), Color(0xFF050505)))
+    }
     Row(
         Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HomeMiniature(settings, entries, wallpaper, height = 216.dp)
+        HomeMiniature(settings, entries, wallpaper, height = 216.dp, wallpaper = image)
         Spacer(Modifier.width(16.dp))
         BoxWithConstraints(Modifier.weight(1f)) {
             val actual = HomeArea.iconSize.takeIf { it > 0f } ?: settings.iconSize
