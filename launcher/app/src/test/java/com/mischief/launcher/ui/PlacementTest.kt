@@ -142,4 +142,16 @@ class PlacementTest {
         // Every other look puts plates back to glass.
         assertEquals(com.mischief.launcher.data.IconPlate.GLASS, ThemePresets.first { it.name == "Ember" }.apply(white).iconPlate)
     }
+
+    @Test
+    fun blackAndGrayAreOfferedAndControlsStayVisible() {
+        val black = androidx.compose.ui.graphics.Color(0xFF000000)
+        assertTrue(AccentSwatches.contains(black))
+        assertTrue(AccentSwatches.contains(androidx.compose.ui.graphics.Color(0xFF8E8E93)))
+        // Black stays black for drawing, but controls get a gray they can be seen in.
+        assertTrue(legibleAccent(black) != black)
+        val red = androidx.compose.ui.graphics.Color(0xFFFF3B3B)
+        assertEquals(red, legibleAccent(red))
+        assertFalse(LauncherSettings().showQuickRow)
+    }
 }

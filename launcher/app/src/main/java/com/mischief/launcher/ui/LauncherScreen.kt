@@ -474,7 +474,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     }
 
     if (showWallpapers) {
-        WallpaperSheet(settings, MaterialTheme.colorScheme.primary) { showWallpapers = false }
+        WallpaperSheet(settings, rawAccent(settings)) { showWallpapers = false }
     }
     if (showArrange) {
         // Everything on home, including apps focus mode is hiding right now.

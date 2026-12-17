@@ -109,6 +109,8 @@ real apps' icons.*
   take. Tap it for the list, with **Uninstall** or **Keep** (drops it off the list) on each.
   System apps, keyboards, launchers (Niagara included) and your phone and SMS apps are
   never on it.
+- **Quick picks** (off unless you turn it on in App drawer & search): a row of apps you'll
+  likely open next, just above the search bar, optionally leaning toward the time of day.
 - Both work best with **Usage access** turned on, which the drawer asks for once. It lets
   the launcher see how you use your whole phone, including the weeks before you installed
   it. Nothing leaves your phone. Without it, home suggestions come from what you open in
@@ -160,7 +162,7 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
   is (the moon goes across from the apps, the spotlight lands on the clock), and the
   previews show where your icons will sit. Tap one to set it on the home screen, or home
   and lock. Also in the home menu under **Wallpaper**, next to **Choose your own**.
-- **Accent color**: 11 swatches, or "From wallpaper". Tints the search button, arc,
+- **Accent color**: 13 swatches, gray and black included (with black, buttons and switches use a dark gray so they stay visible; icons and wallpapers use true black), or "From wallpaper". Tints the search button, arc,
   notification dots, letter strip and settings.
 - **Icons**: color (monochrome, accent tint, original), shape (bare, circle, squircle,
   outline), and an optional glow in the accent color.

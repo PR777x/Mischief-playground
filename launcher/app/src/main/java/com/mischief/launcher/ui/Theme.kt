@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -38,16 +39,29 @@ val TextShadow = Shadow(color = Color.Black.copy(alpha = 0.6f), offset = Offset(
 val AccentSwatches: List<Color> = listOf(
     Color(0xFFFF3B3B), Color(0xFFFF2E8A), Color(0xFFB44DFF), Color(0xFF6C7BFF),
     Color(0xFF2FB8FF), Color(0xFF1DE9B6), Color(0xFF39FF88), Color(0xFFC6FF3D),
-    Color(0xFFFFC53D), Color(0xFFFF8A3D), Color(0xFFEDEDED),
+    Color(0xFFFFC53D), Color(0xFFFF8A3D), Color(0xFFEDEDED), Color(0xFF8E8E93), Color(0xFF000000),
 )
+
+/**
+ * The accent as Material controls use it. A black (or nearly black) accent would hide buttons,
+ * switches and the search icon on the black UI, so those get a dark gray lift; icons, glows
+ * and wallpapers still use the color exactly as picked (see [rawAccent]).
+ */
+fun legibleAccent(accent: Color): Color =
+    if (accent.luminance() >= 0.03f) accent else Color(com.mischief.launcher.data.mixArgb(accent.toArgb(), 0xFFFFFFFF.toInt(), 0.3f))
+
+/** The accent exactly as picked (or from the wallpaper), for drawing rather than controls. */
+@Composable
+fun rawAccent(settings: LauncherSettings): Color = rememberAccent(settings)
 
 @Composable
 fun LauncherTheme(accent: Color = AccentSwatches.first(), content: @Composable () -> Unit) {
+    val controls = legibleAccent(accent)
     val colors = darkColorScheme(
-        primary = accent,
-        onPrimary = if (ColorUtils.calculateLuminance(accent.toArgb()) > 0.5) Color.Black else Color.White,
-        secondary = accent,
-        secondaryContainer = accent.copy(alpha = 0.30f).compositeOver(Color(0xFF1A1A1A)),
+        primary = controls,
+        onPrimary = if (ColorUtils.calculateLuminance(controls.toArgb()) > 0.5) Color.Black else Color.White,
+        secondary = controls,
+        secondaryContainer = controls.copy(alpha = 0.30f).compositeOver(Color(0xFF1A1A1A)),
         onSecondaryContainer = Color.White,
         surfaceVariant = Color(0xFF2A2A2A),
         onSurfaceVariant = Color(0xFFBDBDBD),

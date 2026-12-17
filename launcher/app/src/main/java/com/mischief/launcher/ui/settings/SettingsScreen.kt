@@ -27,6 +27,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import com.mischief.launcher.ui.secondColor
+import com.mischief.launcher.ui.rawAccent
 import com.mischief.launcher.data.IconPlate
 import com.mischief.launcher.ui.HomeMiniature
 import com.mischief.launcher.ui.HomeEntry
@@ -373,7 +374,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     fontSize = 13.sp,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
                 )
-                WallpaperGallery(s, MaterialTheme.colorScheme.primary)
+                WallpaperGallery(s, rawAccent(s))
             }
 
             // ---- Icons
@@ -661,7 +662,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             if (s.drawerOwnTheme) {
                 item {
                     Label("Drawer accent")
-                    ColorRow(AccentSwatches.map { it.toArgb() } + 0xFFFFFFFF.toInt(), s.drawerAccent, auto = false) { v ->
+                    ColorRow((AccentSwatches.map { it.toArgb() } + 0xFFFFFFFF.toInt()).distinct(), s.drawerAccent, auto = false) { v ->
                         update { it.copy(drawerAccent = v) }
                     }
                 }
@@ -683,11 +684,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ) { v -> update { it.copy(showSuggestions = v) } }
             }
             item {
-                SwitchRow(
-                    "Time of day",
-                    "The chips above the search bar favor what you usually open around now",
-                    s.timeAwareSuggestions,
-                ) { v -> update { it.copy(timeAwareSuggestions = v) } }
+                SwitchRow("Quick picks above the search bar", "A row of apps you'll likely open next", s.showQuickRow) { v ->
+                    update { it.copy(showQuickRow = v) }
+                }
+            }
+            if (s.showQuickRow) {
+                item {
+                    SwitchRow(
+                        "Time of day",
+                        "Quick picks favor what you usually open around now",
+                        s.timeAwareSuggestions,
+                    ) { v -> update { it.copy(timeAwareSuggestions = v) } }
+                }
             }
             item {
                 ClickRow(
@@ -976,8 +984,8 @@ private fun LivePreview(settings: LauncherSettings, entries: List<HomeEntry>) {
 }
 
 /** Second-color choices: the accents plus white, silver, black and two deep tones. */
-private val SecondSwatches: List<Int> = AccentSwatches.map { it.toArgb() } +
-    listOf(0xFFFFFFFF, 0xFFB8C4D6, 0xFF000000, 0xFF1B1F4A, 0xFF3A1C71).map { it.toInt() }
+private val SecondSwatches: List<Int> = (AccentSwatches.map { it.toArgb() } +
+    listOf(0xFFFFFFFF, 0xFFB8C4D6, 0xFF1B1F4A, 0xFF3A1C71).map { it.toInt() }).distinct()
 
 /** Backgrounds for a drawer with its own theme: black and dark tints that keep white text readable. */
 private val DrawerTints: List<Int> =
@@ -1116,7 +1124,7 @@ private fun AccentPicker(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AccentSwatches.forEach { c ->
-            Swatch(Brush.linearGradient(listOf(c, c)), selected = !fromWallpaper && c.toArgb() == selected) { onPick(c) }
+            Swatch(Brush.linearGradient(listOf(c, c)), light = c.luminance() > 0.5f, selected = !fromWallpaper && c.toArgb() == selected) { onPick(c) }
         }
         if (wallpaperColor != null) {
             Row(
@@ -1136,16 +1144,24 @@ private fun AccentPicker(
 }
 
 @Composable
-private fun Swatch(brush: Brush, selected: Boolean, onClick: () -> Unit) {
+private fun Swatch(brush: Brush, light: Boolean = true, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .size(36.dp)
             .background(brush, CircleShape)
-            .then(if (selected) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+            // A thin ring always, so black and gray swatches show on the black page.
+            .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.Black.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+        if (selected) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = "Selected",
+                tint = if (light) Color.Black.copy(alpha = 0.7f) else Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 

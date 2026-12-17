@@ -376,7 +376,7 @@ fun DrawerScreen(
                 }
             }
         }
-        if (query.isBlank() && suggestions.isNotEmpty()) {
+        if (query.isBlank() && settings.showQuickRow && suggestions.isNotEmpty()) {
             SuggestionRow(suggestions, settings, onAppClick, onAppLongClick)
         }
         editingTag?.let { tag ->
