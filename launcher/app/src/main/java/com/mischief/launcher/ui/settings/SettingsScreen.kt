@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Star
@@ -64,6 +65,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -87,6 +90,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBox
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
@@ -123,6 +128,9 @@ import androidx.compose.runtime.LaunchedEffect
 import android.widget.Toast
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Brush
@@ -156,11 +164,12 @@ import com.mischief.launcher.ui.AppIcon
 import com.mischief.launcher.ui.ClockHeader
 import com.mischief.launcher.ui.ThemePresets
 import com.mischief.launcher.ui.WallpaperGallery
-import com.mischief.launcher.data.PhotoAlbum
 import com.mischief.launcher.data.RotationIntervals
 import com.mischief.launcher.data.RotationSource
 import com.mischief.launcher.data.SUGGESTED_ALBUM
 import com.mischief.launcher.data.WallpaperRotator
+import com.mischief.launcher.data.SavedTheme
+import com.mischief.launcher.data.sameLookAs
 import com.mischief.launcher.data.intervalLabel
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.runtime.produceState
@@ -280,6 +289,34 @@ fun SettingsScreen(onBack: () -> Unit) {
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     BackHandler(enabled = page != null) { page = null }
     val listState = remember(page) { LazyListState() }
+    // "Find a setting": open its page, then scroll down until the row shows up and flashes.
+    val find = remember { FindState() }
+    var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(page, find.target) {
+        if (page == null || find.target == null) return@LaunchedEffect
+        find.found = false
+        kotlinx.coroutines.delay(120)
+        var tries = 0
+        while (!find.found && listState.canScrollForward && tries < 80) {
+            listState.animateScrollBy(500f)
+            kotlinx.coroutines.delay(30)
+            tries++
+        }
+        if (!find.found) {
+            // It's hidden until another option is on: point at that one instead.
+            val missing = find.target
+            val under = find.under
+            listState.scrollToItem(0)
+            if (under != null && under != missing) {
+                find.under = null
+                find.target = under
+                Toast.makeText(context, "Turn on \u201c$under\u201d to see \u201c$missing\u201d", Toast.LENGTH_LONG).show()
+            } else {
+                find.target = null
+                Toast.makeText(context, "\u201c$missing\u201d shows once the option it belongs to is on", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     Scaffold(
         containerColor = Color.Black,
@@ -297,9 +334,10 @@ fun SettingsScreen(onBack: () -> Unit) {
     ) { padding ->
       Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         // Pinned above the list, so the result stays in view while you change things below.
-        if (page == null || page == SettingsPage.LOOK || page == SettingsPage.HOME || page == SettingsPage.TODAY) {
+        if (page == null || page in PreviewPages) {
             LivePreview(s, homeEntries.ifEmpty { previewApps.map { HomeEntry.App(it) } })
         }
+        androidx.compose.runtime.CompositionLocalProvider(LocalFind provides find) {
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
             state = listState,
@@ -324,12 +362,46 @@ fun SettingsScreen(onBack: () -> Unit) {
                 item { UpdateCard(info, updateStatus) { installUpdate(info) } }
             }
 
-            when (page) {
+            if (page == null) {
+                    item {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            placeholder = { Text("Find a setting") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, contentDescription = "Clear") }
+                            },
+                            shape = RoundedCornerShape(28.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+            }
+            if (page == null && query.isNotBlank()) {
+                val results = findSettings(query)
+                if (results.isEmpty()) item { Text("Nothing matches \u201c$query\u201d", color = Subtle, modifier = Modifier.padding(20.dp)) }
+                items(results, key = { it.page.name + it.title }) { e ->
+                    Column(
+                        Modifier.fillMaxWidth().clickable {
+                            page = e.page
+                            find.target = e.title
+                            find.under = e.under
+                            query = ""
+                        }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    ) {
+                        Text(e.title, color = Color.White, fontSize = 16.sp)
+                        Text(e.page.title, color = Subtle, fontSize = 13.sp)
+                    }
+                }
+            } else when (page) {
                 null -> {
-                    item { MenuRow(Icons.Default.Star, "Look", "Theme, wallpapers, accent color, icons, clock") { page = SettingsPage.LOOK } }
-                    item { MenuRow(Icons.Default.Home, "Home screen", "Arc, column or row, icon size, search button, widget, gestures") { page = SettingsPage.HOME } }
-                    item { MenuRow(Icons.Default.DateRange, "Under the clock", "Weather, next event, screen time") { page = SettingsPage.TODAY } }
-                    item { MenuRow(Icons.Default.Search, "App drawer & search", "Keyboard, search bar, list style, suggestions") { page = SettingsPage.DRAWER } }
+                    item { MenuRow(Icons.Default.Star, "Theme & colors", "Themes, your saved themes, accent and second color, drawer colors") { page = SettingsPage.THEME } }
+                    item { MenuRow(Icons.Default.Face, "Wallpaper", "Matching wallpapers, rotating photos, home and lock screen") { page = SettingsPage.WALLPAPER } }
+                    item { MenuRow(Icons.Default.AccountBox, "Icons", "Color, shape, plate, glow and size") { page = SettingsPage.ICONS } }
+                    item { MenuRow(Icons.Default.Home, "Home layout", "Arc, column or row, position, search button, gestures, widget") { page = SettingsPage.HOME } }
+                    item { MenuRow(Icons.Default.DateRange, "Clock & today", "Font, size, placement, date, alarm, weather, next event") { page = SettingsPage.CLOCK } }
+                    item { MenuRow(Icons.Default.Search, "App drawer & search", "Keyboard, search bar, list style, letter strip, suggestions") { page = SettingsPage.DRAWER } }
                     item {
                         MenuRow(
                             Icons.Default.Lock,
@@ -345,16 +417,19 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { MenuRow(Icons.Default.Settings, "Home app, backup & updates", "Switch launchers, save or restore your setup, version $version") { page = SettingsPage.SYSTEM } }
                     item { Spacer(Modifier.height(24.dp)) }
                 }
-                SettingsPage.LOOK -> {
+                SettingsPage.THEME -> {
             // ---- Theme
             item { SectionHeader("Theme") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(ThemePresets, key = { it.name }) { preset ->
-                        PresetCard(preset.name, preset.apply(s)) { update(preset.apply) }
+                        PresetCard(preset.name, preset.apply(s)) {
+                            prefs.update { st -> st.copy(settings = preset.apply(st.settings), activeTheme = "") }
+                        }
                     }
                 }
             }
+            item { SavedThemes(state, prefs) }
             item {
                 Label("Accent color")
                 AccentPicker(
@@ -377,6 +452,30 @@ fun SettingsScreen(onBack: () -> Unit) {
                     update { it.copy(accent2 = v) }
                 }
             }
+            item { SectionHeader("App drawer colors") }
+            item {
+                ChoiceRow("Drawer theme", listOf(false, true), s.drawerOwnTheme, { if (it) "Its own" else "Keep main theme" }) { v ->
+                    update { it.copy(drawerOwnTheme = v) }
+                }
+            }
+            if (s.drawerOwnTheme) {
+                item {
+                    Label("Drawer accent")
+                    ColorRow((AccentSwatches.map { it.toArgb() } + 0xFFFFFFFF.toInt()).distinct(), s.drawerAccent, auto = false) { v ->
+                        update { it.copy(drawerAccent = v) }
+                    }
+                }
+                item {
+                    Label("Background")
+                    ColorRow(DrawerTints, s.drawerTint, auto = false) { v -> update { it.copy(drawerTint = v) } }
+                }
+                item { SliderRow("Background strength", s.drawerDim, 0.3f..1f, { opacityLabel(it) }) { v -> update { it.copy(drawerDim = v) } } }
+            }
+
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.WALLPAPER -> {
+            item { SectionHeader("Wallpaper") }
             item {
                 Label("Wallpapers to match")
                 Text(
@@ -389,10 +488,19 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item { RotationSettings(s, update) }
 
+            item {
+                ClickRow("Choose your own", "Any photo, through your phone's wallpaper picker") {
+                    runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
+                }
+            }
+
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.ICONS -> {
             // ---- Icons
             item { SectionHeader("Icons") }
             item {
-                ChoiceRow("Color", IconColor.entries, s.iconColor, {
+                ChoiceRow("Icon color", IconColor.entries, s.iconColor, {
                     when (it) {
                         IconColor.MONOCHROME -> "Monochrome"
                         IconColor.TINTED -> "Accent tint"
@@ -401,7 +509,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }) { v -> update { it.copy(iconColor = v) } }
             }
             item {
-                ChoiceRow("Shape", IconShape.entries, s.iconShape, {
+                ChoiceRow("Icon shape", IconShape.entries, s.iconShape, {
                     when (it) {
                         IconShape.BARE -> "Bare"
                         IconShape.CIRCLE -> "Circle"
@@ -411,8 +519,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }) { v -> update { it.copy(iconShape = v) } }
             }
             item { SwitchRow("Glow", "A soft halo in the accent color", s.iconGlow) { v -> update { it.copy(iconGlow = v) } } }
+            if (s.iconGlow) {
+                item { SliderRow("Glow strength", s.glowStrength, 0.2f..2f, { "${(it * 100).roundToInt()}%" }) { v -> update { it.copy(glowStrength = v) } } }
+            }
             item {
-                ChoiceRow("Plate", IconPlate.entries, s.iconPlate, {
+                ChoiceRow("Icon plate", IconPlate.entries, s.iconPlate, {
                     when (it) {
                         IconPlate.GLASS -> "Glass"
                         IconPlate.WHITE -> "White"
@@ -421,55 +532,24 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }) { v -> update { it.copy(iconPlate = v) } }
             }
 
-            // ---- Clock
-            item { SectionHeader("Clock") }
-            item {
-                Label("Font")
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(ClockFont.entries, key = { it.name }) { font ->
-                        FontCard(font, selected = font == s.clockFont) { update { it.copy(clockFont = font) } }
-                    }
-                }
-            }
-            item { SliderRow("Size", s.clockSize, 56f..160f, { "${it.toInt()}" }) { v -> update { it.copy(clockSize = v) } } }
-            item {
-                ChoiceRow("Position", ClockAlign.entries, s.clockAlign, {
-                    when (it) {
-                        ClockAlign.START -> "Left"
-                        ClockAlign.CENTER -> "Center"
-                        ClockAlign.END -> "Right"
-                    }
-                }) { v -> update { it.copy(clockAlign = v) } }
-            }
-            item { SwitchRow("Stacked", "Hours above minutes", s.clockStacked) { v -> update { it.copy(clockStacked = v) } } }
-            item {
-                ChoiceRow("Format", ClockFormat.entries, s.clockFormat, {
-                    when (it) {
-                        ClockFormat.SYSTEM -> "Phone setting"
-                        ClockFormat.H12 -> "12-hour"
-                        ClockFormat.H24 -> "24-hour"
-                    }
-                }) { v -> update { it.copy(clockFormat = v) } }
-            }
-            item { SwitchRow("Date", null, s.showDate) { v -> update { it.copy(showDate = v) } } }
-            item { SwitchRow("Battery", null, s.showBattery) { v -> update { it.copy(showBattery = v) } } }
-            item { SwitchRow("Next alarm", "When one is coming up", s.showAlarm) { v -> update { it.copy(showAlarm = v) } } }
-            if (s.showAlarm) {
+
+            item { SectionHeader("Icon size") }
+            if (s.homeLayout == HomeLayout.ARC) {
+                item { SliderRow("Icon size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
+            } else {
                 item {
-                    ChoiceRow("Show it", listOf(1, 3, 8, 12, 24), s.alarmWithinHours, {
-                        if (it == 24) "Within a day" else "${it}h before"
-                    }) { v -> update { it.copy(alarmWithinHours = v) } }
+                    IconSizeGuide(
+                        homeCount = state.home.size,
+                        hasSearch = s.showSearchButton,
+                        vertical = s.homeLayout == HomeLayout.COLUMN,
+                        current = s.iconSize,
+                        shrink = s.shrinkToFit,
+                    ) { v -> update { it.copy(iconSize = v) } }
                 }
                 item {
-                    SwitchRow("Name the app that set it", "When it isn't your clock app, like \u201c\u00b7 Reminder\u201d", s.alarmShowSource) { v ->
-                        update { it.copy(alarmShowSource = v) }
+                    SwitchRow("Shrink to fit", "Make icons smaller so all of them fit, instead of scrolling", s.shrinkToFit) { v ->
+                        update { it.copy(shrinkToFit = v) }
                     }
-                }
-                item {
-                    ClickRow(
-                        "Alarms from",
-                        if (s.alarmMutedApps.isEmpty()) "All apps" else "${s.alarmMutedApps.size} app${if (s.alarmMutedApps.size == 1) "" else "s"} left out",
-                    ) { showAlarmApps = true }
                 }
             }
 
@@ -502,38 +582,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item {
                 PositionPicker(s.homeLayout, s.appsH, s.appsV) { h, v -> update { it.copy(appsH = h, appsV = v) } }
-            }
-            item {
-                val arc = s.homeLayout == HomeLayout.ARC
-                val options = if (arc) listOf(ClockPlacement.AUTO, ClockPlacement.IN_ARC)
-                else listOf(ClockPlacement.AUTO, ClockPlacement.TOP, ClockPlacement.MIDDLE, ClockPlacement.BOTTOM)
-                ChoiceRow("Clock", options, effectivePlacement(s), {
-                    when (it) {
-                        ClockPlacement.AUTO -> if (arc) "Above the arc" else "Away from the apps"
-                        ClockPlacement.IN_ARC -> "Inside the arc"
-                        ClockPlacement.TOP -> "Top"
-                        ClockPlacement.MIDDLE -> "Middle"
-                        ClockPlacement.BOTTOM -> "Bottom"
-                    }
-                }) { v -> update { it.copy(clockPlacement = v) } }
-            }
-            if (s.homeLayout == HomeLayout.ARC) {
-                item { SliderRow("Icon size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
-            } else {
-                item {
-                    IconSizeGuide(
-                        homeCount = state.home.size,
-                        hasSearch = s.showSearchButton,
-                        vertical = s.homeLayout == HomeLayout.COLUMN,
-                        current = s.iconSize,
-                        shrink = s.shrinkToFit,
-                    ) { v -> update { it.copy(iconSize = v) } }
-                }
-                item {
-                    SwitchRow("Shrink to fit", "Make icons smaller so all of them fit, instead of scrolling", s.shrinkToFit) { v ->
-                        update { it.copy(shrinkToFit = v) }
-                    }
-                }
             }
             if (s.homeLayout == HomeLayout.ARC) {
                 item { SliderRow("Arc size", s.arcSize, 0.55f..0.95f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(arcSize = v) } } }
@@ -604,7 +652,73 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                     item { Spacer(Modifier.height(24.dp)) }
                 }
-                SettingsPage.TODAY -> {
+                SettingsPage.CLOCK -> {
+            // ---- Clock
+            item { SectionHeader("Clock") }
+            item {
+                val arc = s.homeLayout == HomeLayout.ARC
+                val options = if (arc) listOf(ClockPlacement.AUTO, ClockPlacement.IN_ARC)
+                else listOf(ClockPlacement.AUTO, ClockPlacement.TOP, ClockPlacement.MIDDLE, ClockPlacement.BOTTOM)
+                ChoiceRow("Placement", options, effectivePlacement(s), {
+                    when (it) {
+                        ClockPlacement.AUTO -> if (arc) "Above the arc" else "Away from the apps"
+                        ClockPlacement.IN_ARC -> "Inside the arc"
+                        ClockPlacement.TOP -> "Top"
+                        ClockPlacement.MIDDLE -> "Middle"
+                        ClockPlacement.BOTTOM -> "Bottom"
+                    }
+                }) { v -> update { it.copy(clockPlacement = v) } }
+            }
+            item {
+                Label("Clock font")
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(ClockFont.entries, key = { it.name }) { font ->
+                        FontCard(font, selected = font == s.clockFont) { update { it.copy(clockFont = font) } }
+                    }
+                }
+            }
+            item { SliderRow("Clock size", s.clockSize, 56f..160f, { "${it.toInt()}" }) { v -> update { it.copy(clockSize = v) } } }
+            item {
+                ChoiceRow("Clock alignment", ClockAlign.entries, s.clockAlign, {
+                    when (it) {
+                        ClockAlign.START -> "Left"
+                        ClockAlign.CENTER -> "Center"
+                        ClockAlign.END -> "Right"
+                    }
+                }) { v -> update { it.copy(clockAlign = v) } }
+            }
+            item { SwitchRow("Stacked", "Hours above minutes", s.clockStacked) { v -> update { it.copy(clockStacked = v) } } }
+            item {
+                ChoiceRow("Time format", ClockFormat.entries, s.clockFormat, {
+                    when (it) {
+                        ClockFormat.SYSTEM -> "Phone setting"
+                        ClockFormat.H12 -> "12-hour"
+                        ClockFormat.H24 -> "24-hour"
+                    }
+                }) { v -> update { it.copy(clockFormat = v) } }
+            }
+            item { SwitchRow("Date", null, s.showDate) { v -> update { it.copy(showDate = v) } } }
+            item { SwitchRow("Battery", null, s.showBattery) { v -> update { it.copy(showBattery = v) } } }
+            item { SwitchRow("Next alarm", "When one is coming up", s.showAlarm) { v -> update { it.copy(showAlarm = v) } } }
+            if (s.showAlarm) {
+                item {
+                    ChoiceRow("Show it", listOf(1, 3, 8, 12, 24), s.alarmWithinHours, {
+                        if (it == 24) "Within a day" else "${it}h before"
+                    }) { v -> update { it.copy(alarmWithinHours = v) } }
+                }
+                item {
+                    SwitchRow("Name the app that set it", "When it isn't your clock app, like \u201c\u00b7 Reminder\u201d", s.alarmShowSource) { v ->
+                        update { it.copy(alarmShowSource = v) }
+                    }
+                }
+                item {
+                    ClickRow(
+                        "Alarms from",
+                        if (s.alarmMutedApps.isEmpty()) "All apps" else "${s.alarmMutedApps.size} app${if (s.alarmMutedApps.size == 1) "" else "s"} left out",
+                    ) { showAlarmApps = true }
+                }
+            }
+
             // ---- Weather and today
             item { SectionHeader("Weather & today") }
             item {
@@ -671,25 +785,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { SwitchRow("Letter strip", "A to Z along the edge, to jump", s.showLetterStrip) { v -> update { it.copy(showLetterStrip = v) } } }
             if (s.showLetterStrip) {
                 item { SliderRow("Letter size", s.letterSize, 0.8f..1.6f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(letterSize = v) } } }
-            }
-            item { SectionHeader("Drawer look") }
-            item {
-                ChoiceRow("Theme", listOf(false, true), s.drawerOwnTheme, { if (it) "Its own" else "Keep main theme" }) { v ->
-                    update { it.copy(drawerOwnTheme = v) }
-                }
-            }
-            if (s.drawerOwnTheme) {
-                item {
-                    Label("Drawer accent")
-                    ColorRow((AccentSwatches.map { it.toArgb() } + 0xFFFFFFFF.toInt()).distinct(), s.drawerAccent, auto = false) { v ->
-                        update { it.copy(drawerAccent = v) }
-                    }
-                }
-                item {
-                    Label("Background")
-                    ColorRow(DrawerTints, s.drawerTint, auto = false) { v -> update { it.copy(drawerTint = v) } }
-                }
-                item { SliderRow("Background strength", s.drawerDim, 0.3f..1f, { opacityLabel(it) }) { v -> update { it.copy(drawerDim = v) } } }
             }
             item { SliderRow("Text size", s.textScale, 0.85f..1.3f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(textScale = v) } } }
 
@@ -903,6 +998,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
         }
+        }
       }
     }
 
@@ -1091,13 +1187,22 @@ private fun AlarmAppsDialog(muted: Set<String>, onChange: (Set<String>) -> Unit,
 }
 
 @Composable
-private fun PresetCard(name: String, look: LauncherSettings, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun PresetCard(
+    name: String,
+    look: LauncherSettings,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val accent = Color(look.accent)
     Column(
         Modifier
             .width(104.dp)
-            .background(Color(0xFF181818), RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF181818))
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp)) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(12.dp),
     ) {
         Box(Modifier.height(40.dp), contentAlignment = Alignment.CenterStart) {
@@ -1123,9 +1228,112 @@ private fun PresetCard(name: String, look: LauncherSettings, onClick: () -> Unit
                 ),
             )
             Spacer(Modifier.width(6.dp))
-            Text(name, color = Color.White, fontSize = 13.sp)
+            Text(name, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
+}
+
+/** Your saved looks: tap to put one on, long-press to rename, update or delete; + saves the current look. */
+@Composable
+private fun SavedThemes(state: com.mischief.launcher.data.LauncherState, prefs: com.mischief.launcher.data.LauncherPrefs) {
+    val s = state.settings
+    var naming by remember { mutableStateOf<String?>(null) } // "" = new theme, else id to rename
+    var editing by remember { mutableStateOf<SavedTheme?>(null) }
+    val active = state.themes.find { it.id == state.activeTheme }
+    Column(Modifier.findable("Your themes")) {
+        Label("Your themes")
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(state.themes, key = { it.id }) { theme ->
+                PresetCard(
+                    theme.name,
+                    theme.look,
+                    selected = theme.id == state.activeTheme,
+                    onLongClick = { editing = theme },
+                ) { prefs.applyTheme(theme.id) }
+            }
+            item {
+                Column(
+                    Modifier
+                        .width(104.dp)
+                        .height(100.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                        .clickable { naming = "" }
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.White)
+                    Text("Save this look", color = Color.White, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
+        Text(
+            when {
+                state.themes.isEmpty() -> "Set colors, icons and clock font how you like, then save them as a theme to come back to."
+                active != null && !s.sameLookAs(active.look) -> "You've changed \u201c${active.name}\u201d since saving it."
+                active != null -> "Wearing \u201c${active.name}\u201d. Change anything, then save it again. Long-press a theme for more."
+                else -> "Tap one to put it on. Long-press to rename, update or delete."
+            },
+            color = Subtle,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+        )
+        if (active != null && !s.sameLookAs(active.look)) {
+            Row(Modifier.padding(horizontal = 12.dp)) {
+                TextButton(onClick = { prefs.updateTheme(active.id) }) { Text("Save changes to \u201c${active.name}\u201d") }
+                TextButton(onClick = { naming = "" }) { Text("Save as new") }
+            }
+        }
+    }
+
+    naming?.let { id ->
+        val old = state.themes.find { it.id == id }
+        ThemeNameDialog(
+            title = if (old == null) "Save this look" else "Rename theme",
+            initial = old?.name ?: "My theme ${state.themes.size + 1}",
+            onDone = { name -> if (old == null) prefs.saveTheme(name) else prefs.renameTheme(old.id, name) },
+            onDismiss = { naming = null },
+        )
+    }
+    editing?.let { theme ->
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(theme.name) },
+            text = {
+                Column {
+                    listOf(
+                        "Put it on" to { prefs.applyTheme(theme.id) },
+                        "Save the current look into it" to { prefs.updateTheme(theme.id) },
+                        "Rename" to { naming = theme.id },
+                        "Delete" to { prefs.deleteTheme(theme.id) },
+                    ).forEach { (label, action) ->
+                        Text(
+                            label,
+                            color = if (label == "Delete") MaterialTheme.colorScheme.error else Color.Unspecified,
+                            fontSize = 16.sp,
+                            modifier = Modifier.fillMaxWidth().clickable { editing = null; action() }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editing = null }) { Text("Close") } },
+        )
+    }
+}
+
+@Composable
+private fun ThemeNameDialog(title: String, initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            androidx.compose.material3.OutlinedTextField(value = text, onValueChange = { text = it.take(30) }, singleLine = true, label = { Text("Name") })
+        },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onDone(text); onDismiss() }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1300,19 +1508,19 @@ private fun SectionHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 4.dp),
+        modifier = Modifier.findable(text).padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 4.dp),
     )
 }
 
 @Composable
 private fun Label(text: String) {
-    Text(text, color = Color.White, fontSize = 16.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp))
+    Text(text, color = Color.White, fontSize = 16.sp, modifier = Modifier.findable(text).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp))
 }
 
 @Composable
 private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.findable(title).fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
@@ -1325,7 +1533,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 
 @Composable
 private fun ClickRow(title: String, subtitle: String?, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp)) {
+    Column(Modifier.findable(title).fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text(title, color = Color.White, fontSize = 16.sp)
         if (subtitle != null) Text(subtitle, color = Subtle, fontSize = 13.sp)
     }
@@ -1334,7 +1542,7 @@ private fun ClickRow(title: String, subtitle: String?, onClick: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(Modifier.findable(title).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(title, color = Color.White, fontSize = 16.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
             options.forEach { option ->
@@ -1350,11 +1558,16 @@ private fun opacityLabel(alpha: Float): String = when {
     else -> "${(alpha * 100).roundToInt()}%"
 }
 
+/** Pages where the home preview stays pinned at the top. */
+private val PreviewPages = setOf(SettingsPage.THEME, SettingsPage.WALLPAPER, SettingsPage.ICONS, SettingsPage.HOME, SettingsPage.CLOCK)
+
 /** The groups of settings, each on its own page. */
 private enum class SettingsPage(val title: String) {
-    LOOK("Look"),
-    HOME("Home screen"),
-    TODAY("Under the clock"),
+    THEME("Theme & colors"),
+    WALLPAPER("Wallpaper"),
+    ICONS("Icons"),
+    HOME("Home layout"),
+    CLOCK("Clock & today"),
     DRAWER("App drawer & search"),
     FOCUS("Focus mode"),
     NOTIFICATIONS("Notifications & hidden apps"),
@@ -1412,7 +1625,7 @@ private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean,
     val mySlots = IconFit.slots(homeCount, hasSearch)
     val marks = IconFit.marks(hasSearch, available)
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+    Column(Modifier.findable("Icon size").fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         Row {
             Text("Icon size", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
             Text("${size.roundToInt()} dp", color = Subtle, fontSize = 14.sp)
@@ -1484,7 +1697,7 @@ private fun SliderRow(
     onDone: (Float) -> Unit,
 ) {
     var current by remember(value) { mutableFloatStateOf(value) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+    Column(Modifier.findable(title).fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         Row {
             Text(title, color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
             Text(format(current), color = Subtle, fontSize = 14.sp)
@@ -1587,15 +1800,15 @@ private fun RestrictedSettingsRow(onClick: () -> Unit) {
 }
 
 /**
- * A wallpaper that changes by itself: random photos from a gallery album (new photos added to
- * the album join in) or from photos you picked, every hour up to every month.
+ * A wallpaper that changes by itself: random photos from a folder (a gallery album; new photos
+ * added to it join in) or from photos you picked, every hour up to every month, on the home
+ * screen, the lock screen, or both.
  */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun RotationSettings(s: LauncherSettings, update: ((LauncherSettings) -> LauncherSettings) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showAlbums by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var count by remember { mutableStateOf<Int?>(null) }
@@ -1617,29 +1830,22 @@ private fun RotationSettings(s: LauncherSettings, update: ((LauncherSettings) ->
         }
     }
 
-    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        showAlbums = true
+    // A folder through Android's own file picker: no photo permission needed.
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val name = WallpaperRotator.folderName(context, uri)
+        update { it.copy(rotateSource = RotationSource.ALBUM, rotateAlbumId = uri.toString(), rotateAlbumName = name, rotateOn = true) }
+        changeNow(reset = true)
     }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(100)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         // Keep access after the picker closes, so the schedule can open them later.
-        val kept = uris.filter { uri ->
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                true
-            }.getOrDefault(true)
-        }.map { it.toString() }
-        update { it.copy(rotateSource = RotationSource.PICKED, rotatePicked = (it.rotatePicked + kept).distinct(), rotateOn = true) }
-        changeNow(reset = true)
-    }
-    fun openAlbums() {
-        if (WallpaperRotator.canReadAlbums(context)) showAlbums = true
-        else {
-            val perms = if (android.os.Build.VERSION.SDK_INT >= 34)
-                arrayOf(WallpaperRotator.readPermission, android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-            else arrayOf(WallpaperRotator.readPermission)
-            askPermission.launch(perms)
+        uris.forEach { uri ->
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
+        update { it.copy(rotateSource = RotationSource.PICKED, rotatePicked = (it.rotatePicked + uris.map { u -> u.toString() }).distinct(), rotateOn = true) }
+        changeNow(reset = true)
     }
 
     SwitchRow(
@@ -1653,7 +1859,7 @@ private fun RotationSettings(s: LauncherSettings, update: ((LauncherSettings) ->
                 RotationSource.ALBUM -> s.rotateAlbumId.isNotEmpty()
                 RotationSource.PICKED -> s.rotatePicked.isNotEmpty()
             }
-            if (ready) changeNow() else if (s.rotateSource == RotationSource.ALBUM) openAlbums()
+            if (ready) changeNow() else if (s.rotateSource == RotationSource.ALBUM) pickFolder.launch(null)
         }
     }
     if (!s.rotateOn) return
@@ -1668,14 +1874,15 @@ private fun RotationSettings(s: LauncherSettings, update: ((LauncherSettings) ->
     when (s.rotateSource) {
         RotationSource.ALBUM -> {
             NavRow(
-                if (s.rotateAlbumName.isEmpty()) "Choose an album" else s.rotateAlbumName,
+                if (s.rotateAlbumName.isEmpty()) "Choose an album folder" else s.rotateAlbumName,
                 when {
-                    s.rotateAlbumId.isEmpty() -> "Tip: make an album called \"$SUGGESTED_ALBUM\" in your gallery app"
-                    count == null -> "Counting photos…"
-                    count == 0 -> "This album is empty, or the launcher can't see its photos"
-                    else -> "$count photos · new ones you add join the rotation"
+                    s.rotateAlbumId.isEmpty() ->
+                        "Make an album called \"$SUGGESTED_ALBUM\" in your gallery app, then pick its folder (usually under Pictures or DCIM)"
+                    count == null -> "Counting photos\u2026"
+                    count == 0 -> "No photos in this folder yet. Tap to choose another."
+                    else -> "$count photos \u00b7 new ones you add join the rotation. Tap to change."
                 },
-            ) { openAlbums() }
+            ) { pickFolder.launch(null) }
         }
         RotationSource.PICKED -> {
             NavRow(
@@ -1693,7 +1900,7 @@ private fun RotationSettings(s: LauncherSettings, update: ((LauncherSettings) ->
     }
 
     val custom = s.rotateEveryHours !in RotationIntervals
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).findable("Change every")) {
         Text("Change every", color = Color.White, fontSize = 16.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
             RotationIntervals.forEach { h ->
@@ -1706,85 +1913,47 @@ private fun RotationSettings(s: LauncherSettings, update: ((LauncherSettings) ->
             FilterChip(
                 selected = custom,
                 onClick = { showCustom = true },
-                label = { Text(if (custom) intervalLabel(s.rotateEveryHours) else "Custom…") },
+                label = { Text(if (custom) intervalLabel(s.rotateEveryHours) else "Custom\u2026") },
             )
         }
     }
-    SwitchRow("Lock screen too", "Use the same photo on the lock screen", s.rotateLockToo) { v -> update { it.copy(rotateLockToo = v) } }
+    ScreenTargets("Rotates on", s.rotateHome, s.rotateLock, s.rotatePaired) { home, lock, paired ->
+        update { it.copy(rotateHome = home, rotateLock = lock, rotatePaired = paired) }
+    }
     val next = remember(s.rotateEveryHours, refresh, s.rotateOn) { WallpaperRotator.nextChange(context, s) }
     NavRow(
-        if (busy) "Changing…" else "Next photo now",
+        if (busy) "Changing\u2026" else "Next photo now",
         "Otherwise next change " + java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.getDefault()).format(java.util.Date(next)),
     ) { changeNow() }
 
-    if (showAlbums) {
-        AlbumPickerDialog(
-            selected = s.rotateAlbumId,
-            onPick = { album ->
-                update { it.copy(rotateSource = RotationSource.ALBUM, rotateAlbumId = album.id, rotateAlbumName = album.name, rotateOn = true) }
-                showAlbums = false
-                changeNow(reset = true)
-            },
-            onSelectMore = { openAlbums() },
-            onDismiss = { showAlbums = false },
-        )
-    }
     if (showCustom) {
         CustomIntervalDialog(s.rotateEveryHours, onPick = { h -> update { it.copy(rotateEveryHours = h) } }) { showCustom = false }
     }
 }
 
-/** The phone's gallery albums, with a cover photo and how many photos each holds. */
+/**
+ * Home screen and lock screen, each on or off, and when both are on, whether they share
+ * one photo. At least one stays on.
+ */
 @Composable
-private fun AlbumPickerDialog(selected: String, onPick: (PhotoAlbum) -> Unit, onSelectMore: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val albums by produceState<List<PhotoAlbum>?>(null) { value = WallpaperRotator.albums(context) }
-    val partial = remember { WallpaperRotator.partialAccess(context) }
-    val allowed = remember { WallpaperRotator.canReadAlbums(context) || partial }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Choose an album") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                when {
-                    !allowed -> Text(
-                        "The launcher needs to see your photos to list albums. Allow \"Photos\" for Mischief in " +
-                            "system settings, or switch to \"Photos I pick\".",
-                        color = Subtle, fontSize = 13.sp,
-                    )
-                    albums == null -> Text("Looking…", color = Subtle)
-                    albums!!.isEmpty() -> Text("No albums with photos found.", color = Subtle)
-                }
-                if (partial) {
-                    Text(
-                        "You let the launcher see only some photos, so albums only show those. Allow all photos " +
-                            "so new ones you add to the album join in.",
-                        color = Subtle, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                    TextButton(onClick = onSelectMore) { Text("Change which photos") }
-                }
-                val sorted = albums.orEmpty().sortedByDescending { it.name.equals(SUGGESTED_ALBUM, ignoreCase = true) }
-                sorted.forEach { album ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (album.id == selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
-                            .clickable { onPick(album) }
-                            .padding(vertical = 6.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AlbumCover(album.cover)
-                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text(album.name, fontSize = 15.sp)
-                            Text("${album.count} photos", color = Subtle, fontSize = 12.sp)
-                        }
-                    }
-                }
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun ScreenTargets(title: String, home: Boolean, lock: Boolean, paired: Boolean, onChange: (Boolean, Boolean, Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).findable(title)) {
+        Text(title, color = Color.White, fontSize = 16.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            FilterChip(selected = home, onClick = { if (lock || !home) onChange(!home, lock, paired) }, label = { Text("Home screen") })
+            FilterChip(selected = lock, onClick = { if (home || !lock) onChange(home, !lock, paired) }, label = { Text("Lock screen") })
+        }
+        if (home && lock) {
+            Row(
+                Modifier.fillMaxWidth().clickable { onChange(home, lock, !paired) }.padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = paired, onCheckedChange = { onChange(home, lock, it) })
+                Text(if (paired) "Same photo on both" else "Same photo on both (now each gets its own)", color = Subtle, fontSize = 14.sp)
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 /** Any interval: a number of hours or days. */
@@ -1821,27 +1990,147 @@ private fun CustomIntervalDialog(hours: Int, onPick: (Int) -> Unit, onDismiss: (
 /** A tappable line with a title and a smaller line under it. */
 @Composable
 private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp)) {
+    Column(Modifier.findable(title).fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(title, color = Color.White, fontSize = 16.sp)
         Text(subtitle, color = Subtle, fontSize = 13.sp)
     }
 }
 
-/** An album's newest photo as a small square. */
-@Composable
-private fun AlbumCover(uri: android.net.Uri) {
-    val context = LocalContext.current
-    var cover by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(uri) {
-        cover = withContext(Dispatchers.IO) {
-            if (android.os.Build.VERSION.SDK_INT >= 29) runCatching {
-                context.contentResolver.loadThumbnail(uri, android.util.Size(120, 120), null).asImageBitmap()
-            }.getOrNull() else null
-        }
-    }
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))) {
-        cover?.let {
-            androidx.compose.foundation.Image(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
-    }
+
+/** Where "Find a setting" is headed: the setting's title to scroll to and flash. */
+private class FindState {
+    var target by mutableStateOf<String?>(null)
+    var found by mutableStateOf(false)
+    /** The switch to show instead, if [target] is hidden until it's turned on. */
+    var under: String? = null
 }
+
+private val LocalFind = androidx.compose.runtime.staticCompositionLocalOf<FindState?> { null }
+
+/** Marks a setting so "Find a setting" can scroll to it and flash it once. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.findable(title: String): Modifier {
+    val find = LocalFind.current
+    if (find == null || find.target != title) return this
+    val requester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val flash = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(title) {
+        find.found = true
+        kotlinx.coroutines.delay(80)
+        requester.bringIntoView()
+        flash.animateTo(1f, androidx.compose.animation.core.tween(220))
+        kotlinx.coroutines.delay(700)
+        flash.animateTo(0f, androidx.compose.animation.core.tween(1200))
+        if (find.target == title) find.target = null
+    }
+    val color = MaterialTheme.colorScheme.primary
+    return this
+        .bringIntoViewRequester(requester)
+        .drawBehind { drawRect(color.copy(alpha = 0.25f * flash.value)) }
+}
+
+/**
+ * One searchable setting: its title as shown, the page it's on, other words for it, and the
+ * switch it sits [under] when it only shows once that's on.
+ */
+private data class SettingEntry(val title: String, val page: SettingsPage, val also: String = "", val under: String? = null)
+
+private fun findSettings(query: String): List<SettingEntry> {
+    val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return emptyList()
+    return SettingIndex.filter { e ->
+        val hay = (e.title + " " + e.also + " " + e.page.title).lowercase()
+        words.all { it in hay }
+    }.sortedBy { e -> if (e.title.lowercase().startsWith(words.first())) 0 else 1 }.take(30)
+}
+
+/** Every setting "Find a setting" knows, by the title it shows. */
+private val SettingIndex: List<SettingEntry> = listOf(
+    SettingEntry("Theme", SettingsPage.THEME, ""),
+    SettingEntry("Accent color", SettingsPage.THEME, "primary colour"),
+    SettingEntry("Second color", SettingsPage.THEME, "secondary two tone colour"),
+    SettingEntry("App drawer colors", SettingsPage.THEME, ""),
+    SettingEntry("Drawer theme", SettingsPage.THEME, "drawer colors own"),
+    SettingEntry("Drawer accent", SettingsPage.THEME, ""),
+    SettingEntry("Background", SettingsPage.THEME, ""),
+    SettingEntry("Background strength", SettingsPage.THEME, "dim drawer"),
+    SettingEntry("Wallpaper", SettingsPage.WALLPAPER, ""),
+    SettingEntry("Wallpapers to match", SettingsPage.WALLPAPER, "background drawn"),
+    SettingEntry("Choose your own", SettingsPage.WALLPAPER, "photo background"),
+    SettingEntry("Icons", SettingsPage.ICONS, ""),
+    SettingEntry("Icon color", SettingsPage.ICONS, ""),
+    SettingEntry("Icon shape", SettingsPage.ICONS, ""),
+    SettingEntry("Glow", SettingsPage.ICONS, "halo"),
+    SettingEntry("Glow strength", SettingsPage.ICONS, "intensity halo brightness", under = "Glow"),
+    SettingEntry("Icon plate", SettingsPage.ICONS, "background behind icon white black glass"),
+    SettingEntry("Icon size", SettingsPage.ICONS, ""),
+    SettingEntry("Shrink to fit", SettingsPage.ICONS, ""),
+    SettingEntry("Home layout", SettingsPage.HOME, ""),
+    SettingEntry("Layout", SettingsPage.HOME, ""),
+    SettingEntry("Arc size", SettingsPage.HOME, ""),
+    SettingEntry("Arc line", SettingsPage.HOME, ""),
+    SettingEntry("Search button", SettingsPage.HOME, "magnifier"),
+    SettingEntry("Search button background", SettingsPage.HOME, ""),
+    SettingEntry("Search button starts typing", SettingsPage.HOME, ""),
+    SettingEntry("Swipe down for notifications", SettingsPage.HOME, "gesture shade"),
+    SettingEntry("Arrange home", SettingsPage.HOME, ""),
+    SettingEntry("Double-tap to lock", SettingsPage.HOME, "screen off"),
+    SettingEntry("Open Accessibility settings", SettingsPage.HOME, ""),
+    SettingEntry("Widget", SettingsPage.HOME, ""),
+    SettingEntry("Widget height", SettingsPage.HOME, ""),
+    SettingEntry("Remove widget", SettingsPage.HOME, ""),
+    SettingEntry("Clock", SettingsPage.CLOCK, ""),
+    SettingEntry("Placement", SettingsPage.CLOCK, "clock position top middle bottom arc"),
+    SettingEntry("Clock font", SettingsPage.CLOCK, ""),
+    SettingEntry("Clock size", SettingsPage.CLOCK, ""),
+    SettingEntry("Clock alignment", SettingsPage.CLOCK, ""),
+    SettingEntry("Stacked", SettingsPage.CLOCK, ""),
+    SettingEntry("Time format", SettingsPage.CLOCK, ""),
+    SettingEntry("Date", SettingsPage.CLOCK, ""),
+    SettingEntry("Battery", SettingsPage.CLOCK, ""),
+    SettingEntry("Next alarm", SettingsPage.CLOCK, ""),
+    SettingEntry("Show it", SettingsPage.CLOCK, ""),
+    SettingEntry("Name the app that set it", SettingsPage.CLOCK, ""),
+    SettingEntry("Alarms from", SettingsPage.CLOCK, ""),
+    SettingEntry("Weather & today", SettingsPage.CLOCK, ""),
+    SettingEntry("Weather", SettingsPage.CLOCK, "temperature"),
+    SettingEntry("Place", SettingsPage.CLOCK, ""),
+    SettingEntry("Units", SettingsPage.CLOCK, ""),
+    SettingEntry("Next event", SettingsPage.CLOCK, "calendar agenda"),
+    SettingEntry("Screen time today", SettingsPage.CLOCK, ""),
+    SettingEntry("App drawer", SettingsPage.DRAWER, ""),
+    SettingEntry("Open the keyboard right away", SettingsPage.DRAWER, "typing"),
+    SettingEntry("Search bar background", SettingsPage.DRAWER, ""),
+    SettingEntry("List apps", SettingsPage.DRAWER, ""),
+    SettingEntry("Letter strip", SettingsPage.DRAWER, "alphabet a-z scroller"),
+    SettingEntry("Letter size", SettingsPage.DRAWER, ""),
+    SettingEntry("Text size", SettingsPage.DRAWER, ""),
+    SettingEntry("Suggestions", SettingsPage.DRAWER, ""),
+    SettingEntry("Suggestions in the drawer", SettingsPage.DRAWER, ""),
+    SettingEntry("Quick picks above the search bar", SettingsPage.DRAWER, ""),
+    SettingEntry("Time of day", SettingsPage.DRAWER, ""),
+    SettingEntry("Bring back dismissed apps", SettingsPage.DRAWER, ""),
+    SettingEntry("Focus mode", SettingsPage.FOCUS, ""),
+    SettingEntry("Focus now", SettingsPage.FOCUS, ""),
+    SettingEntry("Distracting apps", SettingsPage.FOCUS, ""),
+    SettingEntry("On a schedule", SettingsPage.FOCUS, ""),
+    SettingEntry("Notifications", SettingsPage.NOTIFICATIONS, ""),
+    SettingEntry("Allow notification access", SettingsPage.NOTIFICATIONS, ""),
+    SettingEntry("Dots on icons", SettingsPage.NOTIFICATIONS, ""),
+    SettingEntry("Newest notification under the clock", SettingsPage.NOTIFICATIONS, ""),
+    SettingEntry("Hidden apps", SettingsPage.NOTIFICATIONS, ""),
+    SettingEntry("Home app", SettingsPage.SYSTEM, ""),
+    SettingEntry("Switch home app", SettingsPage.SYSTEM, ""),
+    SettingEntry("Backup", SettingsPage.SYSTEM, ""),
+    SettingEntry("Save a backup", SettingsPage.SYSTEM, ""),
+    SettingEntry("Restore a backup", SettingsPage.SYSTEM, ""),
+    SettingEntry("Updates", SettingsPage.SYSTEM, ""),
+    SettingEntry("About", SettingsPage.SYSTEM, ""),
+    SettingEntry("Your themes", SettingsPage.THEME, "saved custom save name"),
+    SettingEntry("Rotate wallpaper", SettingsPage.WALLPAPER, "rotation album gallery photos slideshow background change"),
+    SettingEntry("Change every", SettingsPage.WALLPAPER, "rotation interval hourly daily weekly monthly", under = "Rotate wallpaper"),
+    SettingEntry("Rotates on", SettingsPage.WALLPAPER, "lock screen home screen both same photo", under = "Rotate wallpaper"),
+    SettingEntry("Next photo now", SettingsPage.WALLPAPER, "rotation skip", under = "Rotate wallpaper"),
+    SettingEntry("Photos from", SettingsPage.WALLPAPER, "album google photos picker", under = "Rotate wallpaper"),
+)

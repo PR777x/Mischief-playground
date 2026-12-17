@@ -1,14 +1,11 @@
 package com.mischief.launcher.data
 
-import android.Manifest
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -17,8 +14,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
-import androidx.core.content.ContextCompat
+import android.provider.DocumentsContract
 import com.mischief.launcher.launcherApp
 import com.mischief.launcher.ui.screenPixels
 import kotlinx.coroutines.CoroutineScope
@@ -33,9 +29,6 @@ import kotlin.random.Random
 
 /** Where a rotating wallpaper's photos come from. */
 enum class RotationSource { ALBUM, PICKED }
-
-/** A gallery album (a folder of photos on the phone). */
-data class PhotoAlbum(val id: String, val name: String, val count: Int, val cover: Uri)
 
 /** The album name the settings suggest making, and pick by themselves if they find it. */
 const val SUGGESTED_ALBUM = "Mischief Background Rotation"
@@ -72,6 +65,22 @@ fun pickNextPhoto(photos: List<String>, shown: List<String>, random: Random = Ra
     return pick to (round + pick)
 }
 
+/**
+ * Which screens to set, one entry per photo needed: home, lock, or both with one shared
+ * photo ([paired]) or a different photo each. Values are WallpaperManager flags.
+ */
+fun rotationTargets(home: Boolean, lock: Boolean, paired: Boolean): List<Int> = when {
+    home && lock && paired -> listOf(FLAG_HOME or FLAG_LOCK_SCREEN)
+    home && lock -> listOf(FLAG_HOME, FLAG_LOCK_SCREEN)
+    home -> listOf(FLAG_HOME)
+    lock -> listOf(FLAG_LOCK_SCREEN)
+    else -> emptyList()
+}
+
+/** WallpaperManager.FLAG_SYSTEM and FLAG_LOCK, kept here so the rule above is testable. */
+const val FLAG_HOME = 1
+const val FLAG_LOCK_SCREEN = 2
+
 /** Whether a change is due: [everyHours] have passed since [lastAt] (or it never ran). */
 fun rotationDue(lastAt: Long, now: Long, everyHours: Int): Boolean =
     lastAt <= 0L || now - lastAt >= everyHours.coerceAtLeast(1) * 3_600_000L
@@ -93,63 +102,38 @@ object WallpaperRotator {
         return if (last <= 0L) System.currentTimeMillis() else last + settings.rotateEveryHours.coerceAtLeast(1) * 3_600_000L
     }
 
-    /** The permission needed to list gallery albums on this Android version. */
-    val readPermission: String
-        get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-
-    fun canReadAlbums(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, readPermission) == PackageManager.PERMISSION_GRANTED
-
-    /** Android 14+: the person allowed only some photos, so albums show just those. */
-    fun partialAccess(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= 34 && !canReadAlbums(context) &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-
-    /** Gallery albums on the phone, biggest first. */
-    suspend fun albums(context: Context): List<PhotoAlbum> = withContext(Dispatchers.IO) {
-        val found = linkedMapOf<String, PhotoAlbum>()
+    /**
+     * The photos in a folder you chose (a gallery album is a folder on the phone), as content
+     * URIs. Read through Android's folder access, so no photo permission is needed, and photos
+     * added to the folder later are found on the next change.
+     */
+    suspend fun photosIn(context: Context, folder: String): List<String> = withContext(Dispatchers.IO) {
+        if (folder.isEmpty()) return@withContext emptyList()
         runCatching {
-            context.contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME),
-                null, null, "${MediaStore.Images.Media.DATE_ADDED} DESC",
-            )?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                val bucketCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_ID)
-                val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-                while (c.moveToNext()) {
-                    val bucket = c.getString(bucketCol) ?: continue
-                    val have = found[bucket]
-                    found[bucket] = have?.copy(count = have.count + 1) ?: PhotoAlbum(
-                        id = bucket,
-                        name = c.getString(nameCol) ?: "Photos",
-                        count = 1,
-                        cover = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(idCol)),
-                    )
-                }
-            }
-        }
-        found.values.sortedByDescending { it.count }
-    }
-
-    /** The photos in an album, as content URIs. */
-    suspend fun photosIn(context: Context, albumId: String): List<String> = withContext(Dispatchers.IO) {
-        if (albumId.isEmpty()) return@withContext emptyList()
-        runCatching {
+            val tree = Uri.parse(folder)
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val out = mutableListOf<String>()
             context.contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Images.Media._ID),
-                "${MediaStore.Images.Media.BUCKET_ID} = ?", arrayOf(albumId), null,
+                children,
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE),
+                null, null, null,
             )?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                 while (c.moveToNext()) {
-                    out += ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(idCol)).toString()
+                    val mime = c.getString(1) ?: continue
+                    if (mime.startsWith("image/")) out += DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)).toString()
                 }
             }
             out
         }.getOrDefault(emptyList())
     }
+
+    /** A readable name for a chosen folder, like "Mischief Background Rotation". */
+    fun folderName(context: Context, folder: Uri): String = runCatching {
+        val doc = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+        context.contentResolver.query(doc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull() ?: DocumentsContract.getTreeDocumentId(folder).substringAfterLast(':').substringAfterLast('/').ifBlank { "Folder" }
 
     suspend fun photosFor(context: Context, settings: LauncherSettings): List<String> = when (settings.rotateSource) {
         RotationSource.ALBUM -> photosIn(context, settings.rotateAlbumId)
@@ -171,12 +155,18 @@ object WallpaperRotator {
         val shown = p.getString("shown", null)?.let { s -> runCatching { JSONArray(s).let { a -> List(a.length()) { a.getString(it) } } }.getOrNull() }.orEmpty()
         var round = shown
         var changed = false
-        // A photo that's gone or won't open is skipped; try a few.
-        repeat(minOf(5, photos.size)) {
-            if (changed) return@repeat
-            val (pick, next) = pickNextPhoto(photos, round) ?: return@repeat
-            round = next
-            changed = setPhoto(app, Uri.parse(pick), settings.rotateLockToo)
+        // Each screen that gets its own photo is one pass; paired screens share one.
+        val passes = rotationTargets(settings.rotateHome, settings.rotateLock, settings.rotatePaired)
+        for (which in passes) {
+            var done = false
+            // A photo that's gone or won't open is skipped; try a few.
+            repeat(minOf(5, photos.size)) {
+                if (done) return@repeat
+                val (pick, next) = pickNextPhoto(photos, round) ?: return@repeat
+                round = next
+                done = setPhoto(app, Uri.parse(pick), which)
+            }
+            changed = changed || done
         }
         p.edit()
             .putString("shown", JSONArray(round.takeLast(1000)).toString())
@@ -208,13 +198,12 @@ object WallpaperRotator {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private suspend fun setPhoto(context: Context, uri: Uri, lockToo: Boolean): Boolean = withContext(Dispatchers.Default) {
+    private suspend fun setPhoto(context: Context, uri: Uri, which: Int): Boolean = withContext(Dispatchers.Default) {
         runCatching {
             val (w, h) = screenPixels(context)
             val photo = decode(context, uri, w, h) ?: return@runCatching false
             val bitmap = centerCrop(photo, w, h)
-            val flags = WallpaperManager.FLAG_SYSTEM or if (lockToo) WallpaperManager.FLAG_LOCK else 0
-            WallpaperManager.getInstance(context).setBitmap(bitmap, null, true, flags)
+            WallpaperManager.getInstance(context).setBitmap(bitmap, null, true, which)
             if (bitmap !== photo) bitmap.recycle()
             photo.recycle()
             true
@@ -267,11 +256,11 @@ object WallpaperRotator {
     }
 }
 
-/** Wakes up for a scheduled wallpaper change, and re-arms the schedule after a restart. */
+/** Wakes up for a scheduled wallpaper change, and re-arms the schedule after an update. */
 class RotationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            WallpaperRotator.ACTION, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> Unit
+            WallpaperRotator.ACTION, Intent.ACTION_MY_PACKAGE_REPLACED -> Unit
             else -> return
         }
         val pending = goAsync()

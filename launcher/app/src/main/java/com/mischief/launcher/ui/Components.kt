@@ -129,14 +129,18 @@ fun AppIcon(app: AppInfo, settings: LauncherSettings, size: Dp, showDot: Boolean
             .size(size)
             .then(
                 if (settings.iconGlow) {
+                    // Strength scales how bright the halo is and, a little, how far it reaches.
+                    val strength = settings.glowStrength.coerceIn(0.1f, 2f)
+                    val alpha = (0.55f * strength).coerceAtMost(1f)
+                    val reach = 0.85f * (0.75f + 0.25f * strength)
                     Modifier.drawBehind {
                         drawCircle(
                             Brush.radialGradient(
-                                listOf(accent.copy(alpha = 0.55f), Color.Transparent),
+                                listOf(accent.copy(alpha = alpha), Color.Transparent),
                                 center = Offset(this.size.width / 2, this.size.height / 2),
-                                radius = this.size.minDimension * 0.85f,
+                                radius = this.size.minDimension * reach,
                             ),
-                            radius = this.size.minDimension * 0.85f,
+                            radius = this.size.minDimension * reach,
                         )
                     }
                 } else {

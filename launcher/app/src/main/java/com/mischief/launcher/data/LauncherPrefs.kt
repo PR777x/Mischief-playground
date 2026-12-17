@@ -72,6 +72,35 @@ data class DrawerTag(val id: String, val name: String, val apps: List<String>, v
     fun includes(key: String, category: AppCategory): Boolean = key in apps || category.name == this.category
 }
 
+/** A look you saved under a name, to come back to and keep editing. Only its look fields count. */
+data class SavedTheme(val id: String, val name: String, val look: LauncherSettings)
+
+/**
+ * This settings' look (colors, icon style, glow, clock font, drawer colors, button and bar
+ * backgrounds) replaced by [from]'s. Layout, sizes and everything else stay as they are.
+ */
+fun LauncherSettings.withLookOf(from: LauncherSettings): LauncherSettings = copy(
+    accent = from.accent,
+    accentFromWallpaper = from.accentFromWallpaper,
+    accent2 = from.accent2,
+    iconColor = from.iconColor,
+    iconShape = from.iconShape,
+    iconGlow = from.iconGlow,
+    glowStrength = from.glowStrength,
+    iconPlate = from.iconPlate,
+    clockFont = from.clockFont,
+    clockStacked = from.clockStacked,
+    drawerOwnTheme = from.drawerOwnTheme,
+    drawerAccent = from.drawerAccent,
+    drawerTint = from.drawerTint,
+    drawerDim = from.drawerDim,
+    homeSearchAlpha = from.homeSearchAlpha,
+    drawerSearchAlpha = from.drawerSearchAlpha,
+)
+
+/** Whether two settings look the same, by the fields a saved theme keeps. */
+fun LauncherSettings.sameLookAs(other: LauncherSettings): Boolean = withLookOf(other) == this
+
 data class LauncherSettings(
     // Theme
     val accent: Int = 0xFFFF3B3B.toInt(),
@@ -85,6 +114,8 @@ data class LauncherSettings(
     val iconShape: IconShape = IconShape.CIRCLE,
     val iconSize: Float = 48f,
     val iconGlow: Boolean = false,
+    /** How bright the glow is, 1 = normal. */
+    val glowStrength: Float = 1f,
     val iconPlate: IconPlate = IconPlate.GLASS,
     /** Name the app that set the next alarm when it isn't the clock app. */
     val alarmShowSource: Boolean = true,
@@ -111,7 +142,10 @@ data class LauncherSettings(
     val rotateAlbumName: String = "",
     val rotatePicked: List<String> = emptyList(),
     val rotateEveryHours: Int = 24,
-    val rotateLockToo: Boolean = false,
+    /** Which screens the rotation changes, and whether both share one photo. */
+    val rotateHome: Boolean = true,
+    val rotateLock: Boolean = false,
+    val rotatePaired: Boolean = true,
     // Clock
     val clockFont: ClockFont = ClockFont.BEBAS,
     val clockSize: Float = 104f,
@@ -195,6 +229,9 @@ data class LauncherState(
     val focusApps: Set<String> = emptySet(),
     /** The drawer's own filters, pinned above the list in this order. */
     val tags: List<DrawerTag> = emptyList(),
+    /** Looks you saved, in order, and the one you last applied or saved ("" for none). */
+    val themes: List<SavedTheme> = emptyList(),
+    val activeTheme: String = "",
 ) {
     /** Launch count per app over the recent history. */
     val usage: Map<String, Int> by lazy { launches.groupingBy { it }.eachCount() }
@@ -312,6 +349,32 @@ class LauncherPrefs(context: Context) {
         else s.copy(tags = s.tags.toMutableList().apply { add(j, removeAt(i)) })
     }
 
+    /** Saves the current look as a new theme and makes it the active one. Returns its id. */
+    fun saveTheme(name: String): String {
+        val id = UUID.randomUUID().toString().take(8)
+        update { s -> s.copy(themes = s.themes + SavedTheme(id, name.trim().ifBlank { "My theme" }, s.settings), activeTheme = id) }
+        return id
+    }
+
+    /** Overwrites a saved theme with the current look. */
+    fun updateTheme(id: String) = update { s ->
+        s.copy(themes = s.themes.map { if (it.id == id) it.copy(look = s.settings) else it }, activeTheme = id)
+    }
+
+    fun renameTheme(id: String, name: String) = update { s ->
+        s.copy(themes = s.themes.map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it })
+    }
+
+    fun deleteTheme(id: String) = update { s ->
+        s.copy(themes = s.themes.filterNot { it.id == id }, activeTheme = if (s.activeTheme == id) "" else s.activeTheme)
+    }
+
+    /** Puts a saved theme's look on, keeping layout and everything else. */
+    fun applyTheme(id: String) = update { s ->
+        val theme = s.themes.find { it.id == id } ?: return@update s
+        s.copy(settings = s.settings.withLookOf(theme.look), activeTheme = id)
+    }
+
     fun dismissSuggestion(key: String) = update { it.copy(dismissedSuggestions = it.dismissedSuggestions + key) }
 
     fun keepApp(key: String) = update { it.copy(keptApps = it.keptApps + key) }
@@ -378,6 +441,10 @@ class LauncherPrefs(context: Context) {
                     })
                 }
             })
+            put("themes", JSONArray().apply {
+                s.themes.forEach { t -> put(JSONObject().put("id", t.id).put("name", t.name).put("look", encodeSettings(t.look))) }
+            })
+            put("activeTheme", s.activeTheme)
             put("settings", encodeSettings(s.settings))
         }.toString()
 
@@ -401,13 +468,16 @@ class LauncherPrefs(context: Context) {
             put("letterSize", st.letterSize.toDouble())
             put("showQuickRow", st.showQuickRow)
             put("shrinkToFit", st.shrinkToFit)
+            put("glowStrength", st.glowStrength.toDouble())
             put("rotateOn", st.rotateOn)
             put("rotateSource", st.rotateSource.name)
             put("rotateAlbumId", st.rotateAlbumId)
             put("rotateAlbumName", st.rotateAlbumName)
             put("rotatePicked", JSONArray(st.rotatePicked))
             put("rotateEveryHours", st.rotateEveryHours)
-            put("rotateLockToo", st.rotateLockToo)
+            put("rotateHome", st.rotateHome)
+            put("rotateLock", st.rotateLock)
+            put("rotatePaired", st.rotatePaired)
             put("clockFont", st.clockFont.name)
             put("clockSize", st.clockSize.toDouble())
             put("clockAlign", st.clockAlign.name)
@@ -477,13 +547,16 @@ class LauncherPrefs(context: Context) {
                 letterSize = float("letterSize", d.letterSize),
                 showQuickRow = bool("showQuickRow", d.showQuickRow),
                 shrinkToFit = bool("shrinkToFit", d.shrinkToFit),
+                glowStrength = float("glowStrength", d.glowStrength).coerceIn(0.1f, 2f),
                 rotateOn = bool("rotateOn", d.rotateOn),
                 rotateSource = enumOr(o.optString("rotateSource"), d.rotateSource),
                 rotateAlbumId = o.optString("rotateAlbumId", d.rotateAlbumId),
                 rotateAlbumName = o.optString("rotateAlbumName", d.rotateAlbumName),
                 rotatePicked = o.optJSONArray("rotatePicked").strings(),
                 rotateEveryHours = o.optInt("rotateEveryHours", d.rotateEveryHours).coerceIn(1, 24 * 365),
-                rotateLockToo = bool("rotateLockToo", d.rotateLockToo),
+                rotateHome = bool("rotateHome", d.rotateHome),
+                rotateLock = bool("rotateLock", bool("rotateLockToo", d.rotateLock)),
+                rotatePaired = bool("rotatePaired", d.rotatePaired),
                 clockFont = enumOr(o.optString("clockFont"), d.clockFont),
                 clockSize = float("clockSize", d.clockSize),
                 clockAlign = enumOr(o.optString("clockAlign"), d.clockAlign),
@@ -566,6 +639,10 @@ class LauncherPrefs(context: Context) {
                         t.optString("category").takeIf { it.isNotBlank() },
                     )
                 },
+                themes = o.optJSONArray("themes").objects().map { t ->
+                    SavedTheme(t.optString("id"), t.optString("name"), decodeSettings(t.optJSONObject("look") ?: JSONObject()))
+                },
+                activeTheme = o.optString("activeTheme", ""),
                 settings = decodeSettings(o.optJSONObject("settings") ?: JSONObject()),
             )
         }

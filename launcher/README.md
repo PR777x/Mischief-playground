@@ -141,10 +141,17 @@ On the home screen a folder shows as a little grid of its first four icons.
 ## Customize
 
 Long-press the home screen, or open **Mischief Launcher** from the app drawer. Settings
-open on a short menu: **Look**, **Home screen**, **Under the clock**, **App drawer &
-search**, **Focus mode**, **Notifications & hidden apps**, and **Home app, backup &
-updates**. Each opens its own page, and the look, home and "under the clock" pages keep a
-preview pinned above the list (it never scrolls away): your real home screen in miniature,
+open on a short menu grouped by the thing you're changing, so related options sit on one
+page: **Theme & colors** (presets, your saved themes, accent, second color, drawer
+colors), **Wallpaper** (matching wallpapers, rotating photos, choose your own), **Icons**
+(color, shape, plate, glow and its strength, size), **Home layout**, **Clock & today**
+(font, size, placement, date, alarm, weather, next event), **App drawer & search**,
+**Focus mode**, **Notifications & hidden apps**, and **Home app, backup & updates**.
+**Find a setting** at the top searches every option by name (or words like "background",
+"halo", "alphabet"): tap a result and its page opens, scrolls to it and flashes it. If
+it only shows once another option is on, that option flashes instead.
+
+The theme, wallpaper, icons, home and clock pages keep a preview pinned above the list (it never scrolls away): your real home screen in miniature,
 laid out at full size and shrunk, beside a few icons at the exact size home draws them
 ("48 dp on your home · shrunk from 64 so all 7 fit").
 
@@ -155,6 +162,11 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
   color goes into the matching wallpapers, the letter bubble, the arc's scroll marker and
   the previews. Pick it yourself under **Second color** (Auto, any accent, white, silver,
   black or two deep tones).
+- **Your themes**: set things how you like, then **Save this look** and name it. Tap a
+  saved theme to put it back on; once you change something, **Save changes** or **Save
+  as new** appear. Long-press one to rename, save the current look into it, or delete it.
+  A theme keeps colors, icon style, glow, clock font, drawer colors and the search
+  backgrounds, and leaves your layout and sizes alone.
 - **Icon plate**: glass (see-through), white or black, under the icon shape.
 - **Wallpapers to match**: 16 wallpapers the launcher draws itself in your theme's
   colors, five made for each layout (listed first for the one you use):
@@ -164,29 +176,32 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
   - Halo, for anything.
   Each follows your left / center / right and top / bottom choice and where the clock
   is (the moon goes across from the apps, the spotlight lands on the clock), and the
-  previews show where your icons will sit. Tap one to set it on the home screen, or home
-  and lock. Also in the home menu under **Wallpaper**, next to **Choose your own**.
+  previews show where your icons will sit. Tap one and pick home screen, lock screen or
+  both (home only to start with). Also in the home menu under **Wallpaper**, next to **Choose your own**.
 - **Rotate wallpaper**: a random photo from a gallery album, changing on its own every
   hour, 3/6/12 hours, day, 3 days, week, month, or any number of hours or days you set.
   Every photo gets a turn before any repeats, and photos you add to the album later join
-  in. Make an album called "Mischief Background Rotation" in your gallery app and it's
-  listed first. Or choose **Photos I pick** to hand-pick photos through Android's photo
-  picker, which also shows Google Photos (Google no longer lets other apps follow a
-  Google Photos album live, so picked photos are a fixed set you can add to). Photos are
-  cropped to fill the screen; optionally the lock screen too. Changes come from an
-  inexact alarm, plus a check whenever you return home. Setting one of the drawn
-  wallpapers turns rotation off so it isn't replaced.
+  in. Make an album called "Mischief Background Rotation" in your gallery app, then pick
+  its folder (usually under Pictures or DCIM) in Android's folder picker; the launcher
+  needs no photo permission for this. Or choose **Photos I pick** to hand-pick photos
+  through Android's photo picker, which also shows Google Photos (Google no longer lets
+  other apps follow a Google Photos album live, so picked photos are a fixed set you can
+  add to). Photos are cropped to fill the screen. **Rotates on**: home screen, lock
+  screen, or both, with **Same photo on both** ticked or a different photo on each (home
+  only to start with). Changes come from an inexact alarm, plus a check whenever you
+  return home. Setting a drawn wallpaper on a screen stops rotation on that screen.
 - **Accent color**: 13 swatches, gray and black included (with black, buttons and switches use a dark gray so they stay visible; icons and wallpapers use true black), or "From wallpaper". Tints the search button, arc,
   notification dots, letter strip and settings.
 - **Icons**: color (monochrome, accent tint, original), shape (bare, circle, squircle,
-  outline), and an optional glow in the accent color.
-- **Icon size** (under Home screen, next to the layout): says how many icons fit in one
+  outline), and an optional glow in the accent color with a **Glow strength** slider
+  (20%–200%).
+- **Icon size** (on the Icons page): says how many icons fit in one
   row or column at that size, what size your home apps actually show at, and offers
   **sizes that fit cleanly** for your apps and for one or two more.
 - **Search**: how see-through the home search button and the drawer's search bar are,
   from clear to solid, and whether the home search button starts typing or just opens
   the drawer.
-- **Clock**: where it goes (see above, on the Home screen page), 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
+- **Clock**: where it goes (top, middle, bottom, away from the apps, or inside the arc), 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
   (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines. The alarm
   shows AM/PM, the weekday if it isn't today, and which app set it if not your clock app
   (that part can be turned off). Choose how early it appears (1, 3, 8, 12 hours before, or
@@ -197,8 +212,8 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
   button, swipe down for notifications, arrange home, double-tap to lock.
 - **Widget**: add, change, resize or remove the home-screen widget.
 - **App drawer**: A–Z or by category, keyboard on open, letter strip and its letter size,
-  text size, and **Drawer look**: keep the main theme or give the drawer its own accent,
-  background color and strength. Sliding along the letter strip swells the letters under
+  and text size. **App drawer colors** (on Theme & colors): keep the main theme or give
+  the drawer its own accent, background color and strength. Sliding along the letter strip swells the letters under
   your finger, with a bubble that follows it and a tick on each letter.
 - **Suggestions**: on or off, time of day, usage access, and bringing back apps you
   dismissed or kept.
@@ -226,6 +241,15 @@ Every push that changes `launcher/` builds an APK on GitHub Actions.
 3. Copy the `.apk` to your phone and open it. Allow "install unknown apps" when asked.
 4. Open **Mischief Launcher** from your current app drawer, tap **Set as default**.
    Or **Try it first** to look around without switching.
+
+**If Google Play Protect says "Harmful app blocked"**: that's its scanner guessing about
+an app that isn't from the Play Store. A home screen app that can see your other apps,
+read usage, turn the screen off through Accessibility and install its own updates looks a
+lot like apps it distrusts, even though everything here stays on the phone. Tap **Install
+anyway** (it may be under "More details"). The launcher keeps its permissions to the ones
+its features need, asks for the risky ones only when you turn that feature on, and reads
+wallpaper photos through Android's own folder and photo pickers instead of a photo
+permission.
 
 ### Option B: build it yourself
 

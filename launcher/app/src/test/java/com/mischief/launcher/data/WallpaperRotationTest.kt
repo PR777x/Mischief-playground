@@ -74,11 +74,50 @@ class WallpaperRotationTest {
             rotateAlbumName = SUGGESTED_ALBUM,
             rotatePicked = listOf("content://a", "content://b"),
             rotateEveryHours = 72,
-            rotateLockToo = true,
+            rotateHome = false,
+            rotateLock = true,
+            rotatePaired = false,
+            glowStrength = 1.5f,
         )
         assertEquals(s, LauncherPrefs.decodeSettings(LauncherPrefs.encodeSettings(s)))
         val old = LauncherPrefs.decodeSettings(org.json.JSONObject())
         assertFalse(old.rotateOn)
         assertEquals(24, old.rotateEveryHours)
+        // Home only unless asked; an old "lock too" carries over as lock on.
+        assertTrue(old.rotateHome && !old.rotateLock)
+        assertTrue(LauncherPrefs.decodeSettings(org.json.JSONObject().put("rotateLockToo", true)).rotateLock)
+    }
+
+    @Test
+    fun screensGetOnePhotoWhenPairedOrOneEachWhenNot() {
+        assertEquals(listOf(FLAG_HOME), rotationTargets(home = true, lock = false, paired = true))
+        assertEquals(listOf(FLAG_LOCK_SCREEN), rotationTargets(home = false, lock = true, paired = true))
+        assertEquals(listOf(FLAG_HOME or FLAG_LOCK_SCREEN), rotationTargets(home = true, lock = true, paired = true))
+        assertEquals(listOf(FLAG_HOME, FLAG_LOCK_SCREEN), rotationTargets(home = true, lock = true, paired = false))
+        assertTrue(rotationTargets(home = false, lock = false, paired = true).isEmpty())
+        // Same numbers as Android's WallpaperManager.FLAG_SYSTEM and FLAG_LOCK.
+        assertEquals(1, FLAG_HOME)
+        assertEquals(2, FLAG_LOCK_SCREEN)
+    }
+
+    @Test
+    fun savedThemesKeepTheirLookAndOnlyChangeTheLook() {
+        val mine = LauncherSettings(accent = 0xFF00FF00.toInt(), iconGlow = true, glowStrength = 1.8f, iconShape = IconShape.OUTLINE, clockFont = ClockFont.entries.last())
+        val now = LauncherSettings(homeLayout = HomeLayout.ROW, iconSize = 60f, rotateOn = true)
+        val worn = now.withLookOf(mine)
+        assertEquals(mine.accent, worn.accent)
+        assertEquals(1.8f, worn.glowStrength, 0.001f)
+        assertEquals(IconShape.OUTLINE, worn.iconShape)
+        // Layout, sizes and rotation are left alone.
+        assertEquals(HomeLayout.ROW, worn.homeLayout)
+        assertEquals(60f, worn.iconSize, 0.001f)
+        assertTrue(worn.rotateOn)
+        assertTrue(worn.sameLookAs(mine))
+        assertFalse(now.sameLookAs(mine))
+
+        val state = LauncherState(themes = listOf(SavedTheme("t1", "Night", mine)), activeTheme = "t1")
+        val back = LauncherPrefs.decode(org.json.JSONObject(LauncherPrefs.encode(state)))
+        assertEquals(state.themes, back.themes)
+        assertEquals("t1", back.activeTheme)
     }
 }

@@ -727,12 +727,12 @@ fun renderWallpaper(width: Int, height: Int, style: WallpaperStyle, palette: Wal
 }
 
 /** Draws [style] at screen size and sets it as the home (and maybe lock) wallpaper. */
-suspend fun applyWallpaper(context: Context, style: WallpaperStyle, palette: WallpaperPalette, where: WallpaperLayout, lockToo: Boolean): Boolean =
+suspend fun applyWallpaper(context: Context, style: WallpaperStyle, palette: WallpaperPalette, where: WallpaperLayout, home: Boolean, lock: Boolean): Boolean =
     withContext(Dispatchers.Default) {
         runCatching {
             val (w, h) = screenPixels(context)
             val bitmap = renderWallpaper(w, h, style, palette, where)
-            val flags = WallpaperManager.FLAG_SYSTEM or if (lockToo) WallpaperManager.FLAG_LOCK else 0
+            val flags = (if (home) WallpaperManager.FLAG_SYSTEM else 0) or (if (lock) WallpaperManager.FLAG_LOCK else 0)
             WallpaperManager.getInstance(context).setBitmap(bitmap, null, true, flags)
             bitmap.recycle()
             true
@@ -852,21 +852,29 @@ fun ApplyWallpaperDialog(style: WallpaperStyle, palette: WallpaperPalette, where
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    fun apply(lockToo: Boolean) {
-        if (busy) return
+    var home by remember { mutableStateOf(true) }
+    var lock by remember { mutableStateOf(false) }
+    fun apply() {
+        if (busy || (!home && !lock)) return
         busy = true
         scope.launch {
-            val ok = applyWallpaper(context, style, palette, where, lockToo)
-            // A wallpaper you chose by hand shouldn't be swapped out by the rotation.
+            val ok = applyWallpaper(context, style, palette, where, home, lock)
+            // A wallpaper you chose by hand shouldn't be swapped out by the rotation on that screen.
             val prefs = context.launcherApp.prefs
-            val paused = ok && prefs.state.value.settings.rotateOn
+            val r = prefs.state.value.settings
+            val keepHome = r.rotateHome && !home
+            val keepLock = r.rotateLock && !lock
+            val paused = ok && r.rotateOn && (keepHome != r.rotateHome || keepLock != r.rotateLock)
             if (paused) {
-                prefs.updateSettings { it.copy(rotateOn = false) }
+                prefs.updateSettings {
+                    if (!keepHome && !keepLock) it.copy(rotateOn = false)
+                    else it.copy(rotateHome = keepHome, rotateLock = keepLock)
+                }
                 com.mischief.launcher.data.WallpaperRotator.schedule(context)
             }
             Toast.makeText(
                 context,
-                if (!ok) "Couldn't set the wallpaper" else if (paused) "Wallpaper set · rotation turned off" else "Wallpaper set",
+                if (!ok) "Couldn't set the wallpaper" else if (paused) "Wallpaper set \u00b7 rotation stopped on that screen" else "Wallpaper set",
                 Toast.LENGTH_SHORT,
             ).show()
             busy = false
@@ -878,15 +886,17 @@ fun ApplyWallpaperDialog(style: WallpaperStyle, palette: WallpaperPalette, where
         containerColor = SheetColor,
         title = { Text(style.label, color = Color.White) },
         text = {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 WallpaperCard(style, palette, where, width = 150.dp, onClick = null, showLabel = false)
+                Text("Set on", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(selected = home, onClick = { home = !home }, label = { Text("Home screen") })
+                    androidx.compose.material3.FilterChip(selected = lock, onClick = { lock = !lock }, label = { Text("Lock screen") })
+                }
             }
         },
         confirmButton = {
-            Row {
-                TextButton(onClick = { apply(lockToo = false) }, enabled = !busy) { Text("Home screen") }
-                TextButton(onClick = { apply(lockToo = true) }, enabled = !busy) { Text("Home + lock") }
-            }
+            TextButton(onClick = { apply() }, enabled = !busy && (home || lock)) { Text(if (busy) "Setting\u2026" else "Set") }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
     )
