@@ -16,6 +16,10 @@ Kotlin + Jetpack Compose, no third-party libraries. Android 8.0+ (API 26).
 |---|---|---|---|
 | ![](docs/drawer.png) | ![](docs/drawer-insights.png) | ![](docs/unused-sheet.png) | ![](docs/settings-layout.png) |
 
+| Weather + focus | By category | Focus mode | Arrange home | Home menu |
+|---|---|---|---|---|
+| ![](docs/home-today.png) | ![](docs/drawer-categories.png) | ![](docs/focus-sheet.png) | ![](docs/arrange-sheet.png) | ![](docs/home-menu.png) |
+
 *These previews are rendered off-device with stand-in icons. On your phone you see your
 real apps' icons.*
 
@@ -35,19 +39,30 @@ real apps' icons.*
 - When your apps sit at the top, the clock moves to the bottom, out of their way.
 - A big clock over your wallpaper, in a font of your choice. Tap it for alarms, the date
   for your calendar. Optional battery and next-alarm readouts.
+- **Weather** next to the date (optional): from Open-Meteo, free and with no account. It
+  uses a city you type, or your phone's rough location. °F or °C.
+- **A summary line** under the clock (optional): what's next on your calendar today
+  ("Standup at 10:30") and your screen time so far.
+- **One widget** under the clock (your fitness widget, say). Long-press it to change its
+  height, swap it or remove it.
 - The newest notification shows as a small pill under the clock. Tap it to open it.
   Apps with notifications get a dot (both optional, need notification access).
-- Swipe up: app drawer. Swipe down: notification shade. Long-press empty space: Customize.
+- Swipe up: app drawer. Swipe down: notification shade. Long-press empty space: a small
+  menu (add a widget, arrange home, focus mode, wallpaper, Customize). Optional
+  double-tap on empty space to lock the phone.
 
 **App drawer: search first**
 - The keyboard is already up when the drawer opens (you can turn that off).
-- Your most-used apps sit above the search bar as chips, one tap away.
+- Your most-used apps sit above the search bar as chips, one tap away. They follow the
+  time of day: what you open in the morning shows up in the morning.
 - As you type, the best match lands right next to the search bar. Matching handles
   prefixes, word starts, initials ("gm" finds Google Maps) and ignores accents. Apps you
   open more often win ties. Press Go to open the top result, or search the web when
   nothing matches.
 - Below that is every app A–Z, with letter headers and an optional letter strip for
-  jumping. Your folders, "Recently installed" and Customize are at the end.
+  jumping, or **by category** (Social & chat, Work, Music, Games...). Categories come
+  from what each app declares, or a guess from its name; move any app from its
+  long-press menu. Your folders, "Recently installed" and Customize are at the end.
 - Work profile apps are included, with a small badge.
 
 **Suggestions** (top of the drawer, while you're not searching)
@@ -62,10 +77,20 @@ real apps' icons.*
   it. Nothing leaves your phone. Without it, home suggestions come from what you open in
   this launcher, and there's no unused list.
 
+**Focus mode**
+- Hides the apps you pick as distracting from home, the drawer and suggestions. Turn it
+  on for 30 minutes to "until I turn it off" (long-press home, or Customize), or put it on
+  a schedule (say 9 to 5 on weekdays).
+- A pill under the clock shows it's on and until when; tap it to turn it off.
+- Hidden apps still come up in search, behind a 5-second "Open anyway".
+
 **Long-press any app**
 - Its own shortcuts (e.g. "New message"), when this is your default launcher.
-- Add to / remove from home, move earlier / later, rename, add to folder, hide,
-  app info, uninstall.
+- Add to / remove from home, arrange home, rename, add to folder, category, hide during
+  focus, hide, app info, uninstall.
+
+**Arrange home**: drag your home apps and folders into order (from the handle, or
+long-press a row), or remove them.
 
 **Folders** are pop-up lists. Make one from an app's long-press menu ("Add to folder").
 On the home screen a folder shows as a little grid of its first four icons.
@@ -83,14 +108,22 @@ A live preview at the top shows each change as you make it.
   outline), size, and an optional glow in the accent color.
 - **Clock**: 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
   (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines.
+- **Weather & today**: weather on or off, the place, units, next event, screen time.
 - **Home layout**: arc, column or row, and where it goes. Tap a spot on the little phone
   (any of 9 for a column or row, a corner for the arc). Arc size and arc line, search
-  button, swipe down for notifications.
-- **App drawer**: keyboard on open, letter strip, text size.
-- **Suggestions**: on or off, usage access, and bringing back apps you dismissed or kept.
+  button, swipe down for notifications, arrange home, double-tap to lock.
+- **Widget**: add, change, resize or remove the home-screen widget.
+- **App drawer**: A–Z or by category, keyboard on open, letter strip, text size.
+- **Suggestions**: on or off, time of day, usage access, and bringing back apps you
+  dismissed or kept.
+- **Focus mode**: on now, distracting apps, schedule (start, end, days).
 - **Home app**: **Switch home app** opens Android's home app picker, to go back to
   Niagara or your phone's own launcher.
 - **Notifications** and **hidden apps**.
+- **Backup**: save your whole setup (home, folders, renames, settings) to a file, and
+  restore it on a new phone or after a reinstall. Widgets aren't included: they belong to
+  the phone.
+- **Updates**: shows your version, checks for a newer one and installs it in place.
 
 Monochrome and accent-tint use each app's themed (Material You) icon where the app has
 one, and a greyscale version of its normal icon where it doesn't.
@@ -119,12 +152,30 @@ cd launcher
 ./gradlew testDebugUnitTest    # unit tests
 ```
 
-### Notification access on Android 13+
+### Updating
 
-Android blocks "restricted settings" such as notification access for apps installed
-from an APK file. If the switch is greyed out: open **Settings → Apps → Mischief
-Launcher**, tap the **⋮** menu, choose **Allow restricted settings**, then try again
-from Customize.
+Once it's installed, the launcher updates itself: when a newer build is out, a card at
+the top of the drawer (and in Customize → Updates) offers **Install**. The first time,
+Android asks you to allow installs from Mischief Launcher.
+
+This needs the signing secrets below. With them in place, every push to the repo
+publishes a GitHub release named `launcher-<number>` with the signed APK, and that's what
+the launcher checks. The repo is public, so those APKs are public too.
+
+### Usage, notification or accessibility access on Android 13+
+
+Android blocks "restricted settings" (usage access, notification access, accessibility)
+for apps installed from an APK file. If a switch is greyed out or you get "App was denied
+access": open **Settings → Apps → Mischief Launcher**, tap the **⋮** menu, choose **Allow
+restricted settings**, then try again. On Samsung, if that option isn't there, check that
+**Auto Blocker** (Settings → Security and privacy) isn't on.
+
+### Double-tap to lock
+
+Turning the screen off without making you type your PIN next time needs an accessibility
+service. Turn on **Double-tap to lock** in Customize, then **Mischief Launcher:
+double-tap to lock** under Accessibility → Installed apps. That service listens to
+nothing and reads nothing on screen; it only locks the phone. Needs Android 9+.
 
 ### Going back to Niagara
 
@@ -164,10 +215,18 @@ app/src/main/java/com/mischief/launcher/
   data/
     AppRepository.kt           list of installed apps, kept up to date
     IconLoader.kt              icon loading, themed monochrome icons, cache
-    UsageRepository.kt         phone-wide app usage (with usage access), app sizes
+    UsageRepository.kt         phone-wide app usage (with usage access), app sizes,
+                               screen time today
+    WeatherRepository.kt       Open-Meteo weather and city search, cached
+    DailySummary.kt            next calendar event and screen time (unit tested)
+    WidgetSlot.kt              the home-screen widget: host, binding, setup
+    Categories.kt              drawer categories (unit tested)
+    Focus.kt                   focus mode rules and schedule (unit tested)
     LauncherPrefs.kt           everything you set up (favorites, folders, settings,
                                launch history), saved as JSON
   notifications/               notification listener and what it publishes to the UI
+  update/                      in-app updater: GitHub releases, download, install
+  lock/LockService.kt          the accessibility service behind double-tap to lock
   ui/
     LauncherScreen.kt          home + drawer pager, menus and dialogs wiring
     HomeScreen.kt              clock, notification pill, swipe-down, search button
@@ -177,8 +236,12 @@ app/src/main/java/com/mischief/launcher/
     AlphabetScroller.kt        the letter strip
     Components.kt              app icons (colors, shapes, glow), rows, folders
     Sheets.kt                  long-press menus, folder pop-ups, dialogs
+    WidgetUi.kt                the widget on home, widget picker, home menu
+    FocusUi.kt                 focus pill, focus sheets, "Open anyway", category picker
+    ArrangeHome.kt             drag to reorder the home screen
     Search.kt                  search ranking (unit tested)
-    Insights.kt                home suggestions and unused apps (unit tested)
+    Insights.kt                home suggestions, unused apps, time-of-day chips
+                               (unit tested)
     InsightsUi.kt              the suggestion cards and the unused apps sheet
     Theme.kt                   accent colors, wallpaper accent, clock fonts, theme presets
     settings/                  the Customize screen
@@ -196,15 +259,10 @@ license in `licenses/fonts/`.
 
 Roughly easiest first:
 
-- **Weather** next to the date (e.g. the free Open-Meteo API plus coarse location).
-- **A daily summary card** (calendar's next event, weather, steps), like the one Niagara
-  shows, above the arc.
-- **Double-tap to lock**, via a small accessibility service (`GLOBAL_ACTION_LOCK_SCREEN`).
-- **Gestures**: swipe the arc's icons to dismiss their notification, double-tap or
-  swipe left/right on home to open chosen apps.
-- **Drag to reorder** icons on the arc, in place of Move earlier / later.
-- **Two arcs**: a smaller inner ring for a second set of apps.
+- **Gestures**: swipe left/right on home to open chosen apps, or swipe an arc icon to
+  dismiss its notification.
 - **Labels in column / row**: optional app names next to the icons.
+- **Steps or weather details** in the summary line (Health Connect, hourly forecast).
+- **Two arcs**: a smaller inner ring for a second set of apps.
 - **Icon packs**: read the `appfilter.xml` of installed icon packs.
-- **Widgets**: host one widget on the home screen with `AppWidgetHost`.
-- **Backup / restore** of your setup: export `LauncherPrefs` JSON to a file.
+- **More than one widget**, or widgets in their own swipe-right page.
