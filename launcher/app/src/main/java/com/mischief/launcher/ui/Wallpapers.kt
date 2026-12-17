@@ -1,6 +1,7 @@
 package com.mischief.launcher.ui
 
 import android.app.WallpaperManager
+import com.mischief.launcher.launcherApp
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -856,7 +857,18 @@ fun ApplyWallpaperDialog(style: WallpaperStyle, palette: WallpaperPalette, where
         busy = true
         scope.launch {
             val ok = applyWallpaper(context, style, palette, where, lockToo)
-            Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
+            // A wallpaper you chose by hand shouldn't be swapped out by the rotation.
+            val prefs = context.launcherApp.prefs
+            val paused = ok && prefs.state.value.settings.rotateOn
+            if (paused) {
+                prefs.updateSettings { it.copy(rotateOn = false) }
+                com.mischief.launcher.data.WallpaperRotator.schedule(context)
+            }
+            Toast.makeText(
+                context,
+                if (!ok) "Couldn't set the wallpaper" else if (paused) "Wallpaper set · rotation turned off" else "Wallpaper set",
+                Toast.LENGTH_SHORT,
+            ).show()
             busy = false
             onDismiss()
         }

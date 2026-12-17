@@ -156,6 +156,16 @@ import com.mischief.launcher.ui.AppIcon
 import com.mischief.launcher.ui.ClockHeader
 import com.mischief.launcher.ui.ThemePresets
 import com.mischief.launcher.ui.WallpaperGallery
+import com.mischief.launcher.data.PhotoAlbum
+import com.mischief.launcher.data.RotationIntervals
+import com.mischief.launcher.data.RotationSource
+import com.mischief.launcher.data.SUGGESTED_ALBUM
+import com.mischief.launcher.data.WallpaperRotator
+import com.mischief.launcher.data.intervalLabel
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import com.mischief.launcher.ui.buildEntries
 import com.mischief.launcher.ui.family
 import com.mischief.launcher.ui.label
@@ -377,6 +387,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
                 WallpaperGallery(s, rawAccent(s))
             }
+            item { RotationSettings(s, update) }
 
             // ---- Icons
             item { SectionHeader("Icons") }
@@ -1573,4 +1584,264 @@ private fun RestrictedSettingsRow(onClick: () -> Unit) {
         "Open the app page, tap \u22ee in the corner, choose \u201cAllow restricted settings\u201d and confirm. Then try again.",
         onClick,
     )
+}
+
+/**
+ * A wallpaper that changes by itself: random photos from a gallery album (new photos added to
+ * the album join in) or from photos you picked, every hour up to every month.
+ */
+@Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun RotationSettings(s: LauncherSettings, update: ((LauncherSettings) -> LauncherSettings) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showAlbums by remember { mutableStateOf(false) }
+    var showCustom by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var count by remember { mutableStateOf<Int?>(null) }
+    var refresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(s.rotateSource, s.rotateAlbumId, s.rotatePicked, refresh) {
+        count = WallpaperRotator.photosFor(context, s).size
+    }
+    LaunchedEffect(s.rotateOn, s.rotateEveryHours) { WallpaperRotator.schedule(context, s) }
+
+    fun changeNow(reset: Boolean = false) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            if (reset) WallpaperRotator.reset(context)
+            val ok = WallpaperRotator.rotateIfDue(context, force = true)
+            refresh++
+            busy = false
+            Toast.makeText(context, if (ok) "New wallpaper set" else "No photos to use yet", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        showAlbums = true
+    }
+    val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(100)) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        // Keep access after the picker closes, so the schedule can open them later.
+        val kept = uris.filter { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
+            }.getOrDefault(true)
+        }.map { it.toString() }
+        update { it.copy(rotateSource = RotationSource.PICKED, rotatePicked = (it.rotatePicked + kept).distinct(), rotateOn = true) }
+        changeNow(reset = true)
+    }
+    fun openAlbums() {
+        if (WallpaperRotator.canReadAlbums(context)) showAlbums = true
+        else {
+            val perms = if (android.os.Build.VERSION.SDK_INT >= 34)
+                arrayOf(WallpaperRotator.readPermission, android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            else arrayOf(WallpaperRotator.readPermission)
+            askPermission.launch(perms)
+        }
+    }
+
+    SwitchRow(
+        "Rotate wallpaper",
+        "A random photo from an album, changing on its own. No repeats until every photo has had a turn.",
+        s.rotateOn,
+    ) { on ->
+        update { it.copy(rotateOn = on) }
+        if (on) {
+            val ready = when (s.rotateSource) {
+                RotationSource.ALBUM -> s.rotateAlbumId.isNotEmpty()
+                RotationSource.PICKED -> s.rotatePicked.isNotEmpty()
+            }
+            if (ready) changeNow() else if (s.rotateSource == RotationSource.ALBUM) openAlbums()
+        }
+    }
+    if (!s.rotateOn) return
+
+    ChoiceRow("Photos from", RotationSource.entries, s.rotateSource, {
+        when (it) {
+            RotationSource.ALBUM -> "Gallery album"
+            RotationSource.PICKED -> "Photos I pick"
+        }
+    }) { v -> update { it.copy(rotateSource = v) } }
+
+    when (s.rotateSource) {
+        RotationSource.ALBUM -> {
+            NavRow(
+                if (s.rotateAlbumName.isEmpty()) "Choose an album" else s.rotateAlbumName,
+                when {
+                    s.rotateAlbumId.isEmpty() -> "Tip: make an album called \"$SUGGESTED_ALBUM\" in your gallery app"
+                    count == null -> "Counting photos…"
+                    count == 0 -> "This album is empty, or the launcher can't see its photos"
+                    else -> "$count photos · new ones you add join the rotation"
+                },
+            ) { openAlbums() }
+        }
+        RotationSource.PICKED -> {
+            NavRow(
+                "Add photos",
+                (if (s.rotatePicked.isEmpty()) "None yet. " else "${s.rotatePicked.size} picked. ") +
+                    "Your phone's photo picker includes Google Photos albums.",
+            ) { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            if (s.rotatePicked.isNotEmpty()) {
+                NavRow("Clear picked photos", "Start over with a new set") {
+                    update { it.copy(rotatePicked = emptyList()) }
+                    WallpaperRotator.reset(context)
+                }
+            }
+        }
+    }
+
+    val custom = s.rotateEveryHours !in RotationIntervals
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("Change every", color = Color.White, fontSize = 16.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            RotationIntervals.forEach { h ->
+                FilterChip(
+                    selected = h == s.rotateEveryHours,
+                    onClick = { update { it.copy(rotateEveryHours = h) } },
+                    label = { Text(intervalLabel(h).removePrefix("Every ")) },
+                )
+            }
+            FilterChip(
+                selected = custom,
+                onClick = { showCustom = true },
+                label = { Text(if (custom) intervalLabel(s.rotateEveryHours) else "Custom…") },
+            )
+        }
+    }
+    SwitchRow("Lock screen too", "Use the same photo on the lock screen", s.rotateLockToo) { v -> update { it.copy(rotateLockToo = v) } }
+    val next = remember(s.rotateEveryHours, refresh, s.rotateOn) { WallpaperRotator.nextChange(context, s) }
+    NavRow(
+        if (busy) "Changing…" else "Next photo now",
+        "Otherwise next change " + java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.getDefault()).format(java.util.Date(next)),
+    ) { changeNow() }
+
+    if (showAlbums) {
+        AlbumPickerDialog(
+            selected = s.rotateAlbumId,
+            onPick = { album ->
+                update { it.copy(rotateSource = RotationSource.ALBUM, rotateAlbumId = album.id, rotateAlbumName = album.name, rotateOn = true) }
+                showAlbums = false
+                changeNow(reset = true)
+            },
+            onSelectMore = { openAlbums() },
+            onDismiss = { showAlbums = false },
+        )
+    }
+    if (showCustom) {
+        CustomIntervalDialog(s.rotateEveryHours, onPick = { h -> update { it.copy(rotateEveryHours = h) } }) { showCustom = false }
+    }
+}
+
+/** The phone's gallery albums, with a cover photo and how many photos each holds. */
+@Composable
+private fun AlbumPickerDialog(selected: String, onPick: (PhotoAlbum) -> Unit, onSelectMore: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val albums by produceState<List<PhotoAlbum>?>(null) { value = WallpaperRotator.albums(context) }
+    val partial = remember { WallpaperRotator.partialAccess(context) }
+    val allowed = remember { WallpaperRotator.canReadAlbums(context) || partial }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose an album") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when {
+                    !allowed -> Text(
+                        "The launcher needs to see your photos to list albums. Allow \"Photos\" for Mischief in " +
+                            "system settings, or switch to \"Photos I pick\".",
+                        color = Subtle, fontSize = 13.sp,
+                    )
+                    albums == null -> Text("Looking…", color = Subtle)
+                    albums!!.isEmpty() -> Text("No albums with photos found.", color = Subtle)
+                }
+                if (partial) {
+                    Text(
+                        "You let the launcher see only some photos, so albums only show those. Allow all photos " +
+                            "so new ones you add to the album join in.",
+                        color = Subtle, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    TextButton(onClick = onSelectMore) { Text("Change which photos") }
+                }
+                val sorted = albums.orEmpty().sortedByDescending { it.name.equals(SUGGESTED_ALBUM, ignoreCase = true) }
+                sorted.forEach { album ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (album.id == selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
+                            .clickable { onPick(album) }
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AlbumCover(album.cover)
+                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                            Text(album.name, fontSize = 15.sp)
+                            Text("${album.count} photos", color = Subtle, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Any interval: a number of hours or days. */
+@Composable
+private fun CustomIntervalDialog(hours: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    var inDays by remember { mutableStateOf(hours % 24 == 0) }
+    var text by remember { mutableStateOf((if (hours % 24 == 0) hours / 24 else hours).toString()) }
+    val n = text.toIntOrNull()?.takeIf { it > 0 }
+    val total = n?.let { if (inDays) it * 24 else it }?.takeIf { it in 1..24 * 365 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change every…") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { v -> text = v.filter { it.isDigit() }.take(4) },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    FilterChip(selected = !inDays, onClick = { inDays = false }, label = { Text("Hours") })
+                    FilterChip(selected = inDays, onClick = { inDays = true }, label = { Text("Days") })
+                }
+                Text(total?.let { intervalLabel(it) } ?: "Up to a year", color = Subtle, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(enabled = total != null, onClick = { total?.let(onPick); onDismiss() }) { Text("Set") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A tappable line with a title and a smaller line under it. */
+@Composable
+private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Text(title, color = Color.White, fontSize = 16.sp)
+        Text(subtitle, color = Subtle, fontSize = 13.sp)
+    }
+}
+
+/** An album's newest photo as a small square. */
+@Composable
+private fun AlbumCover(uri: android.net.Uri) {
+    val context = LocalContext.current
+    var cover by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(uri) {
+        cover = withContext(Dispatchers.IO) {
+            if (android.os.Build.VERSION.SDK_INT >= 29) runCatching {
+                context.contentResolver.loadThumbnail(uri, android.util.Size(120, 120), null).asImageBitmap()
+            }.getOrNull() else null
+        }
+    }
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))) {
+        cover?.let {
+            androidx.compose.foundation.Image(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
 }

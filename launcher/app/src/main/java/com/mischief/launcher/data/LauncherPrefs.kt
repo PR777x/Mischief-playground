@@ -104,6 +104,14 @@ data class LauncherSettings(
     val showQuickRow: Boolean = false,
     /** Shrink row / column icons so all of them fit, instead of keeping the size and scrolling. */
     val shrinkToFit: Boolean = false,
+    // Rotating wallpaper from an album or picked photos
+    val rotateOn: Boolean = false,
+    val rotateSource: RotationSource = RotationSource.ALBUM,
+    val rotateAlbumId: String = "",
+    val rotateAlbumName: String = "",
+    val rotatePicked: List<String> = emptyList(),
+    val rotateEveryHours: Int = 24,
+    val rotateLockToo: Boolean = false,
     // Clock
     val clockFont: ClockFont = ClockFont.BEBAS,
     val clockSize: Float = 104f,
@@ -393,6 +401,13 @@ class LauncherPrefs(context: Context) {
             put("letterSize", st.letterSize.toDouble())
             put("showQuickRow", st.showQuickRow)
             put("shrinkToFit", st.shrinkToFit)
+            put("rotateOn", st.rotateOn)
+            put("rotateSource", st.rotateSource.name)
+            put("rotateAlbumId", st.rotateAlbumId)
+            put("rotateAlbumName", st.rotateAlbumName)
+            put("rotatePicked", JSONArray(st.rotatePicked))
+            put("rotateEveryHours", st.rotateEveryHours)
+            put("rotateLockToo", st.rotateLockToo)
             put("clockFont", st.clockFont.name)
             put("clockSize", st.clockSize.toDouble())
             put("clockAlign", st.clockAlign.name)
@@ -462,6 +477,13 @@ class LauncherPrefs(context: Context) {
                 letterSize = float("letterSize", d.letterSize),
                 showQuickRow = bool("showQuickRow", d.showQuickRow),
                 shrinkToFit = bool("shrinkToFit", d.shrinkToFit),
+                rotateOn = bool("rotateOn", d.rotateOn),
+                rotateSource = enumOr(o.optString("rotateSource"), d.rotateSource),
+                rotateAlbumId = o.optString("rotateAlbumId", d.rotateAlbumId),
+                rotateAlbumName = o.optString("rotateAlbumName", d.rotateAlbumName),
+                rotatePicked = o.optJSONArray("rotatePicked").strings(),
+                rotateEveryHours = o.optInt("rotateEveryHours", d.rotateEveryHours).coerceIn(1, 24 * 365),
+                rotateLockToo = bool("rotateLockToo", d.rotateLockToo),
                 clockFont = enumOr(o.optString("clockFont"), d.clockFont),
                 clockSize = float("clockSize", d.clockSize),
                 clockAlign = enumOr(o.optString("clockAlign"), d.clockAlign),

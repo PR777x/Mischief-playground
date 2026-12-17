@@ -166,6 +166,16 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
   is (the moon goes across from the apps, the spotlight lands on the clock), and the
   previews show where your icons will sit. Tap one to set it on the home screen, or home
   and lock. Also in the home menu under **Wallpaper**, next to **Choose your own**.
+- **Rotate wallpaper**: a random photo from a gallery album, changing on its own every
+  hour, 3/6/12 hours, day, 3 days, week, month, or any number of hours or days you set.
+  Every photo gets a turn before any repeats, and photos you add to the album later join
+  in. Make an album called "Mischief Background Rotation" in your gallery app and it's
+  listed first. Or choose **Photos I pick** to hand-pick photos through Android's photo
+  picker, which also shows Google Photos (Google no longer lets other apps follow a
+  Google Photos album live, so picked photos are a fixed set you can add to). Photos are
+  cropped to fill the screen; optionally the lock screen too. Changes come from an
+  inexact alarm, plus a check whenever you return home. Setting one of the drawn
+  wallpapers turns rotation off so it isn't replaced.
 - **Accent color**: 13 swatches, gray and black included (with black, buttons and switches use a dark gray so they stay visible; icons and wallpapers use true black), or "From wallpaper". Tints the search button, arc,
   notification dots, letter strip and settings.
 - **Icons**: color (monochrome, accent tint, original), shape (bare, circle, squircle,
@@ -301,6 +311,7 @@ app/src/main/java/com/mischief/launcher/
     Focus.kt                   focus mode rules and schedule (unit tested)
     IconFit.kt                 icon sizes that fit a row or column (unit tested)
     WallpaperArt.kt            wallpaper styles, which suit which layout, two-tone colors
+    WallpaperRotation.kt       rotating wallpaper: albums, shuffle, schedule, cropping
                                (unit tested)
     LauncherPrefs.kt           everything you set up (favorites, folders, settings,
                                launch history), saved as JSON

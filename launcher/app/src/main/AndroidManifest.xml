@@ -15,6 +15,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Applying the matching wallpapers the launcher draws. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Rotating wallpaper: listing your gallery albums and opening their photos.
+         Only asked for when you pick an album. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!-- Re-arming the wallpaper rotation after the phone restarts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Weather where you are (rough location only), if you don't type a city. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- "Next event" under the clock. -->
@@ -140,6 +149,16 @@
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
+
+        <!-- Changes the wallpaper on schedule, and re-arms the schedule after a restart. -->
+        <receiver
+            android:name=".data.RotationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Lets Android's installer read a downloaded update. -->
         <provider

@@ -8,6 +8,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.mischief.launcher.ui.LauncherScreen
+import androidx.lifecycle.lifecycleScope
+import com.mischief.launcher.data.WallpaperRotator
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.mischief.launcher.ui.LauncherTheme
@@ -38,6 +41,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         launcherApp.widgets.dropIfGone()
         launcherApp.widgets.startListening()
+        // Back on home: change the wallpaper if the alarm was slept through.
+        lifecycleScope.launch { WallpaperRotator.rotateIfDue(applicationContext) }
     }
 
     override fun onStop() {
