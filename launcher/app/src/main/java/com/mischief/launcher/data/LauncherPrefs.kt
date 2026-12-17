@@ -110,6 +110,12 @@ data class LauncherSettings(
     /** Turned off by hand during a scheduled stretch: stays off until then. */
     val focusSkipUntil: Long = 0L,
     val doubleTapToLock: Boolean = false,
+    /** Shrink row/column icons a little when they wouldn't all fit, instead of cutting one off. */
+    val fitIcons: Boolean = true,
+    /** Background opacity of the home search button (0 = just the magnifier). */
+    val homeSearchAlpha: Float = 0.16f,
+    /** Background opacity of the drawer's search bar. */
+    val drawerSearchAlpha: Float = 0.94f,
 )
 
 data class LauncherState(
@@ -321,6 +327,9 @@ class LauncherPrefs(context: Context) {
             put("showSuggestions", st.showSuggestions)
             put("usagePromptDismissed", st.usagePromptDismissed)
             put("doubleTapToLock", st.doubleTapToLock)
+            put("fitIcons", st.fitIcons)
+            put("homeSearchAlpha", st.homeSearchAlpha.toDouble())
+            put("drawerSearchAlpha", st.drawerSearchAlpha.toDouble())
             put("focusSkipUntil", st.focusSkipUntil)
             put("focusDays", st.focusDays)
             put("focusEnd", st.focusEnd)
@@ -375,6 +384,9 @@ class LauncherPrefs(context: Context) {
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
                 doubleTapToLock = bool("doubleTapToLock", d.doubleTapToLock),
+                fitIcons = bool("fitIcons", d.fitIcons),
+                homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha),
+                drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha),
                 focusSkipUntil = o.optLong("focusSkipUntil", d.focusSkipUntil),
                 focusDays = o.optInt("focusDays", d.focusDays),
                 focusEnd = o.optInt("focusEnd", d.focusEnd),

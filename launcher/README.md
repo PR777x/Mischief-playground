@@ -20,6 +20,14 @@ Kotlin + Jetpack Compose, no third-party libraries. Android 8.0+ (API 26).
 |---|---|---|---|---|
 | ![](docs/home-today.png) | ![](docs/drawer-categories.png) | ![](docs/focus-sheet.png) | ![](docs/arrange-sheet.png) | ![](docs/home-menu.png) |
 
+| Orbit (Arc) | Eclipse (Arc) | Horizon (Row) | Dunes (Row) | Pillar (Column) | Grid (Column) |
+|---|---|---|---|---|---|
+| ![](docs/wp-arc-orbit.png) | ![](docs/wp-arc-eclipse.png) | ![](docs/wp-row-horizon.png) | ![](docs/wp-row-dunes.png) | ![](docs/wp-column-pillar.png) | ![](docs/wp-column-grid.png) |
+
+| Wallpaper sheet | Theme settings | Sizes that fit | Row that fits |
+|---|---|---|---|
+| ![](docs/wallpaper-sheet.png) | ![](docs/settings-theme.png) | ![](docs/settings-icons.png) | ![](docs/row-fit.png) |
+
 *These previews are rendered off-device with stand-in icons. On your phone you see your
 real apps' icons.*
 
@@ -35,7 +43,12 @@ real apps' icons.*
   - **Row**: a single line of icons across the top, middle or bottom, aligned left,
     center or right.
 - Columns and rows only take the room their icons need, so the rest of the wallpaper stays
-  clear. With more apps than fit they scroll, and the search button stays put at the end.
+  clear. **Fit to screen** (on by default) shrinks the icons a little when they wouldn't
+  all fit, so none get cut off at the edge. With more apps than fit even then, they scroll
+  in a window that only ever shows whole icons, and the search button stays put at the end.
+- Swipe up anywhere on home for the app drawer. A slow pull opens it once you're a
+  quarter of the way up; a quick short flick opens it right away. Small or slow nudges
+  don't, so it won't open by accident.
 - When your apps sit at the top, the clock moves to the bottom, out of their way.
 - A big clock over your wallpaper, in a font of your choice. Tap it for alarms, the date
   for your calendar. Optional battery and next-alarm readouts.
@@ -100,12 +113,22 @@ On the home screen a folder shows as a little grid of its first four icons.
 Long-press the home screen, or open **Mischief Launcher** from the app drawer.
 A live preview at the top shows each change as you make it.
 
-- **Themes**: one-tap presets that set color, icon look and clock font together:
-  Ember, Carnival, Neon, Midnight, Mono, and Wallpaper (takes its accent from your wallpaper).
+- **Themes**: 15 one-tap presets that set color, icon look and clock font together:
+  Ember, Carnival, Neon, Midnight, Mono, Crimson, Abyss, Synthwave, Phantom, Toxic,
+  Sunset, Gilded, Frost, Sakura, and Wallpaper (takes its accent from your wallpaper).
+- **Wallpapers to match**: seven wallpapers the launcher draws itself in your accent
+  color: Orbit and Eclipse for the arc, Horizon and Dunes for a row, Pillar and Grid for
+  a column, and Halo for anything. Each keeps the busy part away from your apps, and the
+  previews show where your icons will sit. Tap one to set it on the home screen, or home
+  and lock. Also in the home menu under **Wallpaper**, next to **Choose your own**.
 - **Accent color**: 11 swatches, or "From wallpaper". Tints the search button, arc,
   notification dots, letter strip and settings.
 - **Icons**: color (monochrome, accent tint, original), shape (bare, circle, squircle,
-  outline), size, and an optional glow in the accent color.
+  outline), size, and an optional glow in the accent color. For a column or row,
+  **Sizes that fit** suggests sizes at which all your home apps (and one or two more)
+  show in full, and **Fit to screen** keeps any size from cutting icons off.
+- **Search**: how see-through the home search button and the drawer's search bar are,
+  from clear to solid.
 - **Clock**: 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
   (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines.
 - **Weather & today**: weather on or off, the place, units, next event, screen time.
@@ -222,6 +245,9 @@ app/src/main/java/com/mischief/launcher/
     WidgetSlot.kt              the home-screen widget: host, binding, setup
     Categories.kt              drawer categories (unit tested)
     Focus.kt                   focus mode rules and schedule (unit tested)
+    IconFit.kt                 icon sizes that fit a row or column (unit tested)
+    WallpaperArt.kt            wallpaper styles, which suit which layout, colors
+                               (unit tested)
     LauncherPrefs.kt           everything you set up (favorites, folders, settings,
                                launch history), saved as JSON
   notifications/               notification listener and what it publishes to the UI
@@ -244,12 +270,17 @@ app/src/main/java/com/mischief/launcher/
                                (unit tested)
     InsightsUi.kt              the suggestion cards and the unused apps sheet
     Theme.kt                   accent colors, wallpaper accent, clock fonts, theme presets
+    Wallpapers.kt              drawing the matching wallpapers, gallery, setting them
     settings/                  the Customize screen
   util/LauncherActions.kt      launching apps, shortcuts, system intents
 app/src/main/res/font/         bundled clock fonts (licenses in licenses/fonts/)
 ```
 
 **Adding a theme preset**: add a `ThemePreset` to `ThemePresets` in `ui/Theme.kt`.
+
+**Adding a wallpaper**: add a value to `WallpaperStyle` in `data/WallpaperArt.kt` and draw
+it in `drawWallpaper` in `ui/Wallpapers.kt`, using the palette and keeping it dark where
+the apps sit.
 
 **Adding a clock font**: drop the `.ttf` in `res/font/` (lowercase name), add a value to
 `ClockFont` in `LauncherPrefs.kt`, and give it a `label` and `family` in `Theme.kt`. Put its

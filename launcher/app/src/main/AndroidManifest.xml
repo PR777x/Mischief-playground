@@ -13,6 +13,8 @@
         tools:ignore="ProtectedPermissions" />
     <!-- Weather, and checking GitHub for launcher updates. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Applying the matching wallpapers the launcher draws. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Weather where you are (rough location only), if you don't type a city. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- "Next event" under the clock. -->

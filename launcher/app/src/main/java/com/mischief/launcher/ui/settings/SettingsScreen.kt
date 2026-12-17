@@ -3,7 +3,11 @@ package com.mischief.launcher.ui.settings
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.ui.ArrangeHomeSheet
+import com.mischief.launcher.ui.HomeArea
 import com.mischief.launcher.ui.HomeEntry
+import com.mischief.launcher.data.IconFit
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlin.math.roundToInt
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
 import com.mischief.launcher.data.DrawerView
@@ -118,6 +122,7 @@ import com.mischief.launcher.ui.AppEntry
 import com.mischief.launcher.ui.AppIcon
 import com.mischief.launcher.ui.ClockHeader
 import com.mischief.launcher.ui.ThemePresets
+import com.mischief.launcher.ui.WallpaperGallery
 import com.mischief.launcher.ui.buildEntries
 import com.mischief.launcher.ui.family
 import com.mischief.launcher.ui.label
@@ -270,6 +275,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                     onWallpaper = { update { it.copy(accentFromWallpaper = true) } },
                 )
             }
+            item {
+                Label("Wallpapers to match")
+                Text(
+                    "Drawn in your accent, shaped for your layout. Tap one to set it.",
+                    color = Subtle,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                )
+                WallpaperGallery(s, MaterialTheme.colorScheme.primary)
+            }
 
             // ---- Icons
             item { SectionHeader("Icons") }
@@ -292,7 +307,24 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }) { v -> update { it.copy(iconShape = v) } }
             }
-            item { SliderRow("Size", s.iconSize, 36f..64f, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
+            item { SliderRow("Size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
+            if (s.homeLayout != HomeLayout.ARC) {
+                item {
+                    SizeLocks(
+                        homeCount = state.home.size,
+                        hasSearch = s.showSearchButton,
+                        vertical = s.homeLayout == HomeLayout.COLUMN,
+                        current = s.iconSize,
+                    ) { v -> update { it.copy(iconSize = v) } }
+                }
+                item {
+                    SwitchRow(
+                        "Fit to screen",
+                        "Shrinks icons a little when they wouldn't all fit, so none get cut off at the edge",
+                        s.fitIcons,
+                    ) { v -> update { it.copy(fitIcons = v) } }
+                }
+            }
             item { SwitchRow("Glow", "A soft halo in the accent color", s.iconGlow) { v -> update { it.copy(iconGlow = v) } } }
 
             // ---- Clock
@@ -414,6 +446,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                     s.showSearchButton,
                 ) { v -> update { it.copy(showSearchButton = v) } }
             }
+            if (s.showSearchButton) {
+                item {
+                    SliderRow("Search button background", s.homeSearchAlpha, 0f..1f, { opacityLabel(it) }) { v ->
+                        update { it.copy(homeSearchAlpha = v) }
+                    }
+                }
+            }
             item { SwitchRow("Swipe down for notifications", null, s.swipeDownForNotifications) { v -> update { it.copy(swipeDownForNotifications = v) } } }
             item { ClickRow("Arrange home", "Drag your home apps and folders into order") { showArrange = true } }
             if (LockService.supported) {
@@ -459,6 +498,11 @@ fun SettingsScreen(onBack: () -> Unit) {
             // ---- Drawer
             item { SectionHeader("App drawer") }
             item { SwitchRow("Open the keyboard right away", "Swipe up and start typing", s.openKeyboardInDrawer) { v -> update { it.copy(openKeyboardInDrawer = v) } } }
+            item {
+                SliderRow("Search bar background", s.drawerSearchAlpha, 0f..1f, { opacityLabel(it) }) { v ->
+                    update { it.copy(drawerSearchAlpha = v) }
+                }
+            }
             item {
                 ChoiceRow("List apps", DrawerView.entries, s.drawerView, { if (it == DrawerView.AZ) "A\u2013Z" else "By category" }) { v ->
                     update { it.copy(drawerView = v) }
@@ -909,6 +953,44 @@ private fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: (
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
             options.forEach { option ->
                 FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(label(option)) })
+            }
+        }
+    }
+}
+
+private fun opacityLabel(alpha: Float): String = when {
+    alpha < 0.02f -> "Clear"
+    alpha > 0.98f -> "Solid"
+    else -> "${(alpha * 100).roundToInt()}%"
+}
+
+/**
+ * Icon sizes that fit every home app in the row or column without scrolling or clipping,
+ * measured from the home screen itself, plus room for one or two more apps.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SizeLocks(homeCount: Int, hasSearch: Boolean, vertical: Boolean, current: Float, onPick: (Float) -> Unit) {
+    val configuration = LocalConfiguration.current
+    // Before home has been drawn once, estimate from the screen (row: width less margins).
+    val measured = if (vertical) HomeArea.columnLength else HomeArea.rowLength
+    val available = when {
+        measured > 0f -> measured
+        vertical -> configuration.screenHeightDp * 0.55f
+        else -> configuration.screenWidthDp - 20f
+    }
+    val options = IconFit.suggestions(homeCount, hasSearch, available)
+    if (options.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Text("Sizes that fit", color = Color.White, fontSize = 16.sp)
+        Text("Every icon shows in full, with no scrolling", color = Subtle, fontSize = 13.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            options.forEach { (count, size) ->
+                FilterChip(
+                    selected = current.roundToInt() == size.roundToInt(),
+                    onClick = { onPick(size) },
+                    label = { Text("$count apps \u00b7 ${size.roundToInt()} dp") },
+                )
             }
         }
     }

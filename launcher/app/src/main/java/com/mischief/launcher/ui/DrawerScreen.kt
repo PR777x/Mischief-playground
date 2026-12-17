@@ -1,5 +1,6 @@
 package com.mischief.launcher.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -333,6 +334,7 @@ fun DrawerScreen(
             focusRequester = focusRequester,
             onGo = ::openFirstResult,
             onSettings = onSettingsClick,
+            alpha = settings.drawerSearchAlpha,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
@@ -393,12 +395,15 @@ private fun SearchField(
     focusRequester: FocusRequester,
     onGo: () -> Unit,
     onSettings: () -> Unit,
+    alpha: Float,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth().height(54.dp),
         shape = RoundedCornerShape(27.dp),
-        color = Color(0xFF1C1C1C).copy(alpha = 0.94f),
+        color = Color(0xFF1C1C1C).copy(alpha = alpha.coerceIn(0f, 1f)),
+        // A see-through bar still needs an edge to read as a search box.
+        border = if (alpha < 0.5f) BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)) else null,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp, end = 4.dp)) {
             Icon(Icons.Default.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f))

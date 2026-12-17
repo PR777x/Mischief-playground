@@ -144,6 +144,42 @@ val ThemePresets: List<ThemePreset> = listOf(
         it.copy(accent = 0xFFEDEDED.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.BARE, iconGlow = false)
     },
+    ThemePreset("Crimson") {
+        it.copy(accent = 0xFFD7263D.toInt(), accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.CIRCLE, iconGlow = true)
+    },
+    ThemePreset("Abyss") {
+        it.copy(accent = 0xFF2FB8FF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+            iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconGlow = true)
+    },
+    ThemePreset("Synthwave") {
+        it.copy(accent = 0xFFFF2E8A.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
+            iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconGlow = true)
+    },
+    ThemePreset("Phantom") {
+        it.copy(accent = 0xFFB44DFF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
+            iconColor = IconColor.TINTED, iconShape = IconShape.BARE, iconGlow = true)
+    },
+    ThemePreset("Toxic") {
+        it.copy(accent = 0xFFC6FF3D.toInt(), accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
+            iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconGlow = false)
+    },
+    ThemePreset("Sunset") {
+        it.copy(accent = 0xFFFF8A3D.toInt(), accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconGlow = false)
+    },
+    ThemePreset("Gilded") {
+        it.copy(accent = 0xFFFFC53D.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.BARE, iconGlow = false)
+    },
+    ThemePreset("Frost") {
+        it.copy(accent = 0xFF9FE8FF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.ANTON,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconGlow = false)
+    },
+    ThemePreset("Sakura") {
+        it.copy(accent = 0xFFFF9EC7.toInt(), accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
+            iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconGlow = false)
+    },
     ThemePreset("Wallpaper") {
         it.copy(accentFromWallpaper = true, clockFont = ClockFont.ANTON,
             iconColor = IconColor.ORIGINAL, iconShape = IconShape.SQUIRCLE, iconGlow = false)

@@ -4,8 +4,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,6 +40,9 @@ import com.mischief.launcher.notifications.NotificationCenter
 import com.mischief.launcher.util.LauncherActions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+
+/** How far up (as a share of the screen) a slow pull must go before letting go opens the drawer. */
+private const val DRAWER_OPEN_FRACTION = 0.25f
 
 private data class AppSheetTarget(val entry: AppEntry, val folderId: String?)
 
@@ -168,6 +173,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     var showFocusSheet by remember { mutableStateOf(false) }
     var showFocusApps by remember { mutableStateOf(false) }
     var showArrange by remember { mutableStateOf(false) }
+    var showWallpapers by remember { mutableStateOf(false) }
     val widgetId by launcher.widgets.widgetId.collectAsState()
     val addWidget = rememberWidgetAdder()
 
@@ -256,7 +262,13 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             drawRect(Color.Black.copy(alpha = 0.72f * progress))
         },
     ) {
-        VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
+        VerticalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            // Let go a quarter of the way up and the drawer opens (the default is halfway).
+            flingBehavior = PagerDefaults.flingBehavior(pagerState, snapPositionalThreshold = DRAWER_OPEN_FRACTION),
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
             if (page == 0) {
                 HomeScreen(
                     entries = homeEntries,
@@ -275,6 +287,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                         }
                     },
                     onSwipeDown = { if (settings.swipeDownForNotifications) LauncherActions.expandNotifications(context) },
+                    onSwipeUp = { scope.launch { pagerState.animateScrollToPage(1) } },
                     onLongPressEmpty = { showHomeMenu = true },
                     onWidgetLongPress = { showWidgetMenu = true },
                     onDoubleTapEmpty = if (settings.doubleTapToLock) ({
@@ -409,6 +422,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                 showHomeMenu = false
                 showArrange = true
             },
+            onWallpaper = {
+                showHomeMenu = false
+                showWallpapers = true
+            },
             onDismiss = { showHomeMenu = false },
             onAddWidget = {
                 showHomeMenu = false
@@ -447,6 +464,9 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         )
     }
 
+    if (showWallpapers) {
+        WallpaperSheet(settings, MaterialTheme.colorScheme.primary) { showWallpapers = false }
+    }
     if (showArrange) {
         // Everything on home, including apps focus mode is hiding right now.
         val allHome = state.home.mapNotNull { key ->

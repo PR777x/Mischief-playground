@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mischief.launcher.data.HAnchor
+import com.mischief.launcher.data.IconFit
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.data.VAnchor
 import com.mischief.launcher.notifications.AppNotification
@@ -62,11 +63,15 @@ fun IconStrip(
     onFolderLongClick: (HomeEntry.FolderEntry) -> Unit,
     modifier: Modifier = Modifier,
     search: (@Composable () -> Unit)? = null,
+    iconSize: Dp = settings.iconSize.dp,
+    /** Most icons to show at once; with more, the strip scrolls with its window sized to whole icons. */
+    maxVisible: Int = Int.MAX_VALUE,
 ) {
-    val iconSize = settings.iconSize.dp
-    val gap = iconSize * 0.42f
+    val gap = iconSize * IconFit.GAP
     // Room around the icons so glows and ripples aren't cut off by the scroll clip.
-    val halo = iconSize * 0.3f
+    val halo = iconSize * IconFit.HALO
+    val scrolls = entries.size > maxVisible
+    val window = (iconSize.value * (IconFit.viewport(maxVisible.coerceAtMost(entries.size.coerceAtLeast(1)), 1f))).dp
     val searchFirst = !vertical && settings.appsH == HAnchor.LEFT
     // The search button stays put; only the apps scroll when there are too many.
     val searchButton: @Composable () -> Unit = { if (search != null) Box(Modifier.size(iconSize)) { search() } }
@@ -80,7 +85,8 @@ fun IconStrip(
     if (vertical) {
         Column(modifier.padding(halo), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = halo, vertical = halo),
+                (if (scrolls) Modifier.height(window) else Modifier.weight(1f, fill = false))
+                    .verticalScroll(rememberScrollState()).padding(horizontal = halo, vertical = halo),
                 verticalArrangement = Arrangement.spacedBy(gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { apps() }
@@ -96,7 +102,8 @@ fun IconStrip(
                 Spacer(Modifier.width(gap))
             }
             Row(
-                Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()).padding(horizontal = halo, vertical = halo),
+                (if (scrolls) Modifier.width(window) else Modifier.weight(1f, fill = false))
+                    .horizontalScroll(rememberScrollState()).padding(horizontal = halo, vertical = halo),
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) { apps() }

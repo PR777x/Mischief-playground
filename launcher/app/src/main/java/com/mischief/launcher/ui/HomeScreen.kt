@@ -32,7 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFormat
 import com.mischief.launcher.data.HomeLayout
+import com.mischief.launcher.data.IconFit
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.data.VAnchor
 import com.mischief.launcher.data.Agenda
@@ -94,6 +97,8 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onSwipeDown: () -> Unit,
     onLongPressEmpty: () -> Unit,
+    /** A short, quick flick up: opens the drawer without a long pull. */
+    onSwipeUp: () -> Unit = {},
     /** Double-tap on empty space, or null to leave double-taps alone (single taps stay instant). */
     onDoubleTapEmpty: (() -> Unit)? = null,
     onWidgetLongPress: () -> Unit = {},
@@ -103,11 +108,18 @@ fun HomeScreen(
 ) {
     val density = LocalDensity.current
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
+    val currentSwipeUp by rememberUpdatedState(onSwipeUp)
     val currentLongPress by rememberUpdatedState(onLongPressEmpty)
     val currentDoubleTap by rememberUpdatedState(onDoubleTapEmpty)
     val doubleTapOn = onDoubleTapEmpty != null
     val swipeDown = remember(density) {
-        SwipeDownConnection(thresholdPx = with(density) { 56.dp.toPx() }) { currentSwipeDown() }
+        SwipeDownConnection(
+            thresholdPx = with(density) { 56.dp.toPx() },
+            flickDistancePx = with(density) { FLICK_MIN_DISTANCE.toPx() },
+            flickVelocityPx = with(density) { FLICK_MIN_VELOCITY.toPx() },
+            onTrigger = { currentSwipeDown() },
+            onFlickUp = { currentSwipeUp() },
+        )
     }
 
     BoxWithConstraints(
@@ -160,7 +172,7 @@ fun HomeScreen(
                     clock()
                 }
                 val search: (@Composable () -> Unit)? =
-                    if (settings.showSearchButton) ({ SearchButton(onSearchClick) }) else null
+                    if (settings.showSearchButton) ({ SearchButton(settings.homeSearchAlpha, onSearchClick) }) else null
                 val appsArea = Modifier.weight(1f).fillMaxWidth()
                 when (settings.homeLayout) {
                     HomeLayout.ARC -> ThumbArc(
@@ -174,12 +186,21 @@ fun HomeScreen(
                         modifier = appsArea,
                         pivotContent = { search?.invoke() },
                     )
-                    HomeLayout.COLUMN, HomeLayout.ROW -> Box(appsArea.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    HomeLayout.COLUMN, HomeLayout.ROW -> BoxWithConstraints(appsArea.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        val vertical = settings.homeLayout == HomeLayout.COLUMN
+                        val available = if (vertical) maxHeight.value else maxWidth.value
+                        SideEffect { if (vertical) HomeArea.columnLength = available else HomeArea.rowLength = available }
+                        val requested = settings.iconSize
+                        val icon = if (settings.fitIcons) IconFit.fitSize(entries.size, search != null, available, requested) else requested
+                        // Still too many at the smallest size: scroll, but show only whole icons.
+                        val visible = IconFit.wholeIcons(search != null, available, icon)
                         IconStrip(
+                            iconSize = icon.dp,
+                            maxVisible = visible,
                             entries = entries,
                             settings = settings,
                             notifications = notifications,
-                            vertical = settings.homeLayout == HomeLayout.COLUMN,
+                            vertical = vertical,
                             onAppClick = onAppClick,
                             onAppLongClick = onAppLongClick,
                             onFolderClick = onFolderClick,
@@ -349,11 +370,11 @@ private fun PeekPill(peek: NotificationPeek, settings: LauncherSettings, onClick
 }
 
 @Composable
-private fun SearchButton(onClick: () -> Unit) {
+private fun SearchButton(alpha: Float, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.White.copy(alpha = 0.16f),
+        color = Color.White.copy(alpha = alpha.coerceIn(0f, 1f)),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -362,34 +383,59 @@ private fun SearchButton(onClick: () -> Unit) {
     }
 }
 
+/** The length the home row or column last had to fit in (dp), so settings can suggest sizes that fit. */
+object HomeArea {
+    var rowLength by mutableFloatStateOf(0f)
+    var columnLength by mutableFloatStateOf(0f)
+}
+
+/** A flick up opens the drawer if it travels at least this far... */
+private val FLICK_MIN_DISTANCE = 40.dp
+/** ...at least this fast. Slow or tiny drags don't count, so it won't open by accident. */
+private val FLICK_MIN_VELOCITY = 900.dp
+
 /**
  * Watches drags on the home screen that nothing else used. A long enough pull down
- * calls [onTrigger] once per gesture (to open the notification shade). It consumes
- * nothing, so swiping up still reaches the pager and opens the app drawer.
+ * calls [onTrigger] once per gesture (to open the notification shade); a quick flick up
+ * calls [onFlickUp]. It consumes nothing, so the pager still follows the finger, and a
+ * slow pull up opens the drawer once it passes the pager's threshold.
  */
 private class SwipeDownConnection(
     private val thresholdPx: Float,
+    private val flickDistancePx: Float,
+    private val flickVelocityPx: Float,
     private val onTrigger: () -> Unit,
+    private val onFlickUp: () -> Unit,
 ) : NestedScrollConnection {
     private var pulled = 0f
+    private var pushedUp = 0f
     private var fired = false
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (source == NestedScrollSource.UserInput && available.y > 0f) {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (available.y > 0f) {
             pulled += available.y
+            pushedUp = 0f
             if (!fired && pulled > thresholdPx) {
                 fired = true
                 onTrigger()
             }
         } else if (available.y < 0f) {
             pulled = 0f
+            pushedUp -= available.y
         }
         return Offset.Zero
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
+        if (isDrawerFlick(pushedUp, -available.y, flickDistancePx, flickVelocityPx)) onFlickUp()
         pulled = 0f
+        pushedUp = 0f
         fired = false
         return Velocity.Zero
     }
 }
+
+/** Whether an upward drag of [distancePx] ending at [velocityPx] (up is positive) should open the drawer. */
+fun isDrawerFlick(distancePx: Float, velocityPx: Float, minDistancePx: Float, minVelocityPx: Float): Boolean =
+    distancePx >= minDistancePx && velocityPx >= minVelocityPx

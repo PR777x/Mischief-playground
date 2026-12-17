@@ -417,8 +417,8 @@ fun HomeMenuSheet(
     onDismiss: () -> Unit,
     onAddWidget: () -> Unit,
     onSettings: () -> Unit,
+    onWallpaper: () -> Unit,
 ) {
-    val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -428,12 +428,7 @@ fun HomeMenuSheet(
             SheetRow(if (hasWidget) "Change widget" else "Add a widget", Icons.Default.Add, onAddWidget)
             SheetRow("Arrange home", Icons.Default.Menu, onArrange)
             SheetRow(if (focusActive) "Focus mode: on" else "Focus mode", Icons.Default.Lock, onFocus)
-            SheetRow("Wallpaper", Icons.Default.Star) {
-                onDismiss()
-                runCatching {
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
-                }
-            }
+            SheetRow("Wallpaper", Icons.Default.Star, onWallpaper)
             SheetRow("Launcher settings", Icons.Default.Settings, onSettings)
         }
     }
