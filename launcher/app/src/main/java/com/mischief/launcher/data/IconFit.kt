@@ -43,6 +43,30 @@ object IconFit {
     /** Length of the scrolling part when it shows exactly [visible] icons. */
     fun viewport(visible: Int, icon: Float): Float = icon * (visible + GAP * (visible - 1).coerceAtLeast(0) + 2 * HALO)
 
+    /** The biggest icon (dp) at which [count] icons fit end to end in [available]. */
+    fun largestFor(count: Int, hasSearch: Boolean, available: Float): Float = floor(available / units(count, hasSearch))
+
+    /**
+     * Marks for the size slider: for each number of icons, the largest size in the slider's
+     * range at which that many fit with no scrolling. Fewest icons (biggest size) first.
+     */
+    fun marks(hasSearch: Boolean, available: Float): List<Pair<Int, Float>> {
+        if (available <= 0f) return emptyList()
+        return (1..40).mapNotNull { n ->
+            val size = largestFor(n, hasSearch, available)
+            if (size < SLIDER_MIN || size > SLIDER_MAX) null else n to size
+        }.distinctBy { it.second }
+    }
+
+    /**
+     * The size home draws at. By default the chosen size stays and extra icons scroll; with
+     * [shrink], it gets smaller (down to [MIN_FIT]) so they all fit. Never wider than one icon fits.
+     */
+    fun drawSize(count: Int, hasSearch: Boolean, available: Float, requested: Float, shrink: Boolean): Float =
+        if (shrink) fitSize(count, hasSearch, available, requested)
+        else if (available <= 0f) requested
+        else min(requested, max(MIN_FIT, largestFor(1, hasSearch, available)))
+
     /**
      * Sizes worth locking to: for the current [count] and a couple more (room to add apps),
      * the largest whole-dp size inside the slider range at which all of them fit. Smallest count first.

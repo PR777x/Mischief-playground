@@ -59,10 +59,12 @@ real apps' icons.*
   - **Row**: a single line of icons across the top, middle or bottom, aligned left,
     center or right.
 - Columns and rows only take the room their icons need, so the rest of the wallpaper stays
-  clear. Icons always fit the screen: your chosen size is the largest they get, and they
-  shrink a little when that many wouldn't fit in one line, wherever the row or column sits.
-  With more apps than fit even at the smallest size, they scroll in a window that only
-  ever shows whole icons, and the search button stays put at the end.
+  clear. Icons keep the size you pick: when more apps than fit, the row or column scrolls
+  in a window that only ever shows whole icons (nothing cut off at the edge), and the
+  search button stays put at the end. Prefer everything on screen? Turn on **Shrink to
+  fit**. The icon size slider has marks showing how many icons fit with no scrolling at
+  each size ("5" sits at the biggest size five fit); your own count is highlighted, and
+  tapping a mark snaps to it.
 - Swipe up anywhere on home for the app drawer. A slow pull opens it once you're a
   quarter of the way up; a quick short flick opens it right away. Small or slow nudges
   don't, so it won't open by accident.

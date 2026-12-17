@@ -203,8 +203,8 @@ fun HomeScreen(
                         val available = if (vertical) maxHeight.value
                         else min(maxWidth.value, screen.screenWidthDp - 20f)
                         val requested = settings.iconSize
-                        // Always fit: the chosen size is the largest icons get, never wider than the screen.
-                        val icon = IconFit.fitSize(entries.size, search != null, available, requested)
+                        // Your size stays and extra icons scroll, unless you asked for shrink-to-fit.
+                        val icon = IconFit.drawSize(entries.size, search != null, available, requested, settings.shrinkToFit)
                         SideEffect {
                             if (vertical) HomeArea.columnLength = available else HomeArea.rowLength = available
                             HomeArea.iconSize = icon

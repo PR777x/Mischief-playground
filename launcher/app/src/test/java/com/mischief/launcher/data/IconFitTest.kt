@@ -73,4 +73,31 @@ class IconFitTest {
         assertEquals(0xFF808080.toInt(), mixArgb(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0.5f))
         assertEquals(0x80123456.toInt(), withAlpha(0xFF123456.toInt(), 0.5f))
     }
+
+    @Test
+    fun keepsYourSizeAndScrollsUnlessAskedToShrink() {
+        // Ten icons in a 391 dp row: they don't all fit at 56 dp.
+        val keep = IconFit.drawSize(10, true, 391f, 56f, shrink = false)
+        assertEquals(56f, keep, 0.01f)
+        assertTrue(IconFit.wholeIcons(true, 391f, keep) < 10)
+        val shrunk = IconFit.drawSize(10, true, 391f, 56f, shrink = true)
+        assertTrue(shrunk < 56f)
+        // Never wider than a single icon could fit.
+        assertTrue(IconFit.drawSize(1, true, 60f, 64f, shrink = false) <= 60f)
+    }
+
+    @Test
+    fun marksSayHowManyFitAtEachSize() {
+        val marks = IconFit.marks(true, 391f)
+        assertTrue(marks.isNotEmpty())
+        marks.forEach { (n, size) ->
+            assertTrue(size in IconFit.SLIDER_MIN..IconFit.SLIDER_MAX)
+            // At the mark, n fit end to end; one size up they wouldn't.
+            assertTrue(IconFit.length(n, true, size) <= 391f)
+            assertTrue(IconFit.length(n, true, size + 1) > 391f)
+            assertTrue(IconFit.wholeIcons(true, 391f, size) >= n)
+        }
+        // More icons, smaller size.
+        assertEquals(marks.sortedBy { it.first }, marks.sortedByDescending { it.second })
+    }
 }

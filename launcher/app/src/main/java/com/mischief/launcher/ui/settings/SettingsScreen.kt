@@ -20,6 +20,7 @@ import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.ui.ArrangeHomeSheet
 import com.mischief.launcher.ui.HomeArea
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
@@ -505,15 +506,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }) { v -> update { it.copy(clockPlacement = v) } }
             }
-            item { SliderRow("Icon size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
-            if (s.homeLayout != HomeLayout.ARC) {
+            if (s.homeLayout == HomeLayout.ARC) {
+                item { SliderRow("Icon size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
+            } else {
                 item {
                     IconSizeGuide(
                         homeCount = state.home.size,
                         hasSearch = s.showSearchButton,
                         vertical = s.homeLayout == HomeLayout.COLUMN,
                         current = s.iconSize,
+                        shrink = s.shrinkToFit,
                     ) { v -> update { it.copy(iconSize = v) } }
+                }
+                item {
+                    SwitchRow("Shrink to fit", "Make icons smaller so all of them fit, instead of scrolling", s.shrinkToFit) { v ->
+                        update { it.copy(shrinkToFit = v) }
+                    }
                 }
             }
             if (s.homeLayout == HomeLayout.ARC) {
@@ -1368,10 +1376,15 @@ private fun MenuRow(icon: ImageVector, title: String, subtitle: String, onClick:
  * home apps actually show at, and sizes at which they (and one or two more) fit cleanly.
  * Measured from the home screen itself.
  */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * The icon size slider for a row or column, with a mark at each size where a given number of
+ * icons fits with no scrolling ("5" sits at the biggest size five fit). Tap a mark to snap to it.
+ * Your own count is highlighted, and the line under it says what you'll get.
+ */
 @Composable
-private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean, current: Float, onPick: (Float) -> Unit) {
+private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean, current: Float, shrink: Boolean, onPick: (Float) -> Unit) {
     val configuration = LocalConfiguration.current
+    val accent = MaterialTheme.colorScheme.primary
     val measured = if (vertical) HomeArea.columnLength else HomeArea.rowLength
     val available = when {
         vertical && measured > 0f -> measured
@@ -1380,41 +1393,66 @@ private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean,
         else -> configuration.screenWidthDp - 20f
     }
     val line = if (vertical) "column" else "row"
-    val fitAtCurrent = IconFit.wholeIcons(hasSearch, available, current)
-    val shown = IconFit.fitSize(homeCount, hasSearch, available, current)
-    val options = IconFit.suggestions(homeCount, hasSearch, available)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
-        Text(
-            "At ${current.roundToInt()} dp, $fitAtCurrent icon${if (fitAtCurrent == 1) "" else "s"} fit in one $line" +
-                if (hasSearch) " next to search." else ".",
-            color = Color.White,
-            fontSize = 14.sp,
-        )
-        Text(
-            when {
-                homeCount == 0 -> "Add apps to home to see how they fit."
-                shown < current - 0.5f -> "You have $homeCount, so they show at ${shown.roundToInt()} dp to fit without cutting any off."
-                else -> "All $homeCount of your home apps fit."
-            },
-            color = Subtle,
-            fontSize = 13.sp,
-        )
-        if (options.isNotEmpty()) {
-            Text("Sizes that fit cleanly", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
-                options.forEach { (count, size) ->
-                    FilterChip(
-                        selected = current.roundToInt() == size.roundToInt(),
-                        onClick = { onPick(size) },
-                        label = {
-                            Text(
-                                (if (count == homeCount) "Your $count" else "Room for $count") + " \u00b7 ${size.roundToInt()} dp",
-                            )
-                        },
+    val min = IconFit.SLIDER_MIN
+    val max = IconFit.SLIDER_MAX
+    var size by remember(current) { mutableFloatStateOf(current) }
+    val fitAtSize = IconFit.wholeIcons(hasSearch, available, size)
+    val marks = IconFit.marks(hasSearch, available)
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Row {
+            Text("Icon size", color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text("${size.roundToInt()} dp", color = Subtle, fontSize = 14.sp)
+        }
+        Slider(value = size, onValueChange = { size = it; onPick(it) }, valueRange = min..max)
+        // The marks line up under the slider's track.
+        BoxWithConstraints(Modifier.fillMaxWidth().height(40.dp)) {
+            // Material's slider keeps half its 4 dp thumb inside each end of the track.
+            val inset = 2.dp
+            val track = maxWidth - inset * 2
+            marks.forEach { (count, at) ->
+                val mine = count == homeCount
+                val fitsNow = size <= at + 0.5f
+                val x = inset + track * ((at - min) / (max - min)) - 14.dp
+                Column(
+                    Modifier
+                        .offset(x = x)
+                        .width(28.dp)
+                        .clickable { size = at; onPick(at) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.width(2.dp).height(8.dp).background(if (fitsNow) accent else Color.White.copy(alpha = 0.3f)))
+                    Text(
+                        "$count",
+                        color = if (mine) accent else if (fitsNow) Color.White else Subtle,
+                        fontSize = if (mine) 15.sp else 13.sp,
+                        fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
             }
         }
+        Text(
+            "Numbers show how many icons fit in one $line with no scrolling, at up to that size.",
+            color = Subtle,
+            fontSize = 12.sp,
+        )
+        Text(
+            "At ${size.roundToInt()} dp, $fitAtSize fit" + if (hasSearch) " next to search." else ".",
+            color = Color.White,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        val shown = IconFit.fitSize(homeCount, hasSearch, available, size)
+        Text(
+            when {
+                homeCount == 0 -> "Add apps to home to see how they fit."
+                homeCount <= fitAtSize -> "All $homeCount of your home apps fit."
+                shrink -> "You have $homeCount, so they shrink to ${shown.roundToInt()} dp to all fit."
+                else -> "You have $homeCount: $fitAtSize show, swipe the $line for the other ${homeCount - fitAtSize}."
+            },
+            color = Subtle,
+            fontSize = 13.sp,
+        )
     }
 }
 

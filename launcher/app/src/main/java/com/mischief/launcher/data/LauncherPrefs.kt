@@ -102,6 +102,8 @@ data class LauncherSettings(
     val letterSize: Float = 1f,
     /** The row of quick picks just above the drawer's search bar. */
     val showQuickRow: Boolean = false,
+    /** Shrink row / column icons so all of them fit, instead of keeping the size and scrolling. */
+    val shrinkToFit: Boolean = false,
     // Clock
     val clockFont: ClockFont = ClockFont.BEBAS,
     val clockSize: Float = 104f,
@@ -390,6 +392,7 @@ class LauncherPrefs(context: Context) {
             put("drawerDim", st.drawerDim.toDouble())
             put("letterSize", st.letterSize.toDouble())
             put("showQuickRow", st.showQuickRow)
+            put("shrinkToFit", st.shrinkToFit)
             put("clockFont", st.clockFont.name)
             put("clockSize", st.clockSize.toDouble())
             put("clockAlign", st.clockAlign.name)
@@ -458,6 +461,7 @@ class LauncherPrefs(context: Context) {
                 drawerDim = float("drawerDim", d.drawerDim),
                 letterSize = float("letterSize", d.letterSize),
                 showQuickRow = bool("showQuickRow", d.showQuickRow),
+                shrinkToFit = bool("shrinkToFit", d.shrinkToFit),
                 clockFont = enumOr(o.optString("clockFont"), d.clockFont),
                 clockSize = float("clockSize", d.clockSize),
                 clockAlign = enumOr(o.optString("clockAlign"), d.clockAlign),
