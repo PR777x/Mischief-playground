@@ -193,25 +193,44 @@ object LauncherActions {
 
     /** Next alarm's time in millis, if one is set within the next day. */
     /** The phone's next alarm, and the app that set it when that isn't the clock app. */
-    data class NextAlarm(val time: Long, val setBy: String?)
+    data class NextAlarm(val time: Long, val setBy: String?, val pkg: String? = null)
 
     /**
      * The next alarm within a day. Android reports whichever app scheduled the soonest
      * "alarm clock" (reminders, calendars and bedtime apps can too), so [NextAlarm.setBy]
      * names that app unless it's a clock app.
      */
-    fun nextAlarmWithinADay(context: Context): NextAlarm? {
+    fun nextAlarmWithinADay(context: Context, withinHours: Int = 24, muted: Set<String> = emptySet()): NextAlarm? {
         val info = context.getSystemService(AlarmManager::class.java)?.nextAlarmClock ?: return null
         val time = info.triggerTime
-        if (time - System.currentTimeMillis() !in 0..24 * 60 * 60 * 1000L) return null
+        if (time - System.currentTimeMillis() !in 0..withinHours.coerceIn(1, 24) * 60 * 60 * 1000L) return null
         val pkg = info.showIntent?.creatorPackage
+        if (pkg != null && pkg in muted) return null
         val setBy = pkg?.takeUnless { isClockApp(context, it) }?.let { p ->
             runCatching {
                 val pm = context.packageManager
                 pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString()
             }.getOrNull()
         }
-        return NextAlarm(time, setBy)
+        return NextAlarm(time, setBy, pkg)
+    }
+
+    /**
+     * Apps that may set alarms, for picking which ones show: clock and calendar apps, plus
+     * whichever app set the next alarm right now. Package name to label, A-Z.
+     */
+    fun alarmApps(context: Context): List<Pair<String, String>> {
+        val pm = context.packageManager
+        val found = LinkedHashSet<String>()
+        runCatching {
+            pm.queryIntentActivities(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0).forEach { found += it.activityInfo.packageName }
+            pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()), 0)
+                .forEach { found += it.activityInfo.packageName }
+        }
+        context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.showIntent?.creatorPackage?.let { found += it }
+        return found.mapNotNull { p ->
+            runCatching { p to pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrNull()
+        }.sortedBy { it.second.lowercase() }
     }
 
     private fun isClockApp(context: Context, pkg: String): Boolean {

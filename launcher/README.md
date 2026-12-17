@@ -142,11 +142,14 @@ preview pinned above the list (it never scrolls away): your real home screen in 
 laid out at full size and shrunk, beside a few icons at the exact size home draws them
 ("48 dp on your home · shrunk from 64 so all 7 fit").
 
-- **Themes**: 23 one-tap presets that set two colors, icon look and clock font together:
+- **Themes**: 25 one-tap presets that set two colors, icon look and clock font together:
   Ember, Carnival, Neon, Midnight, Mono, Crimson, Abyss, Synthwave, Phantom, Toxic,
   Sunset, Gilded, Frost, Sakura, Aurora, Vaporwave, Noir, Inferno, Matrix, Royal,
-  Deep Sea, Blood Moon, and Wallpaper (takes its accent from your wallpaper). The second
-  color goes into the matching wallpapers; picking a swatch yourself derives one.
+  Deep Sea, Blood Moon, White (white plates, dark glyphs), Black, and Wallpaper (takes its accent from your wallpaper). The second
+  color goes into the matching wallpapers, the letter bubble, the arc's scroll marker and
+  the previews. Pick it yourself under **Second color** (Auto, any accent, white, silver,
+  black or two deep tones).
+- **Icon plate**: glass (see-through), white or black, under the icon shape.
 - **Wallpapers to match**: 16 wallpapers the launcher draws itself in your theme's
   colors, five made for each layout (listed first for the one you use):
   - Arc: Orbit, Sunburst, Vinyl, Eclipse, Nebula (all centered on the arc's corner)
@@ -169,13 +172,18 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
   the drawer.
 - **Clock**: where it goes (see above, on the Home screen page), 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
   (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines. The alarm
-  shows AM/PM, the weekday if it isn't today, and which app set it if not your clock app.
+  shows AM/PM, the weekday if it isn't today, and which app set it if not your clock app
+  (that part can be turned off). Choose how early it appears (1, 3, 8, 12 hours before, or
+  within a day) and, under **Alarms from**, untick apps whose alarms you don't want shown.
 - **Weather & today**: weather on or off, the place, units, next event, screen time.
 - **Home layout**: arc, column or row, and where it goes. Tap a spot on the little phone
   (any of 9 for a column or row, a corner for the arc). Arc size and arc line, search
   button, swipe down for notifications, arrange home, double-tap to lock.
 - **Widget**: add, change, resize or remove the home-screen widget.
-- **App drawer**: A–Z or by category, keyboard on open, letter strip, text size.
+- **App drawer**: A–Z or by category, keyboard on open, letter strip and its letter size,
+  text size, and **Drawer look**: keep the main theme or give the drawer its own accent,
+  background color and strength. Sliding along the letter strip swells the letters under
+  your finger, with a bubble that follows it and a tick on each letter.
 - **Suggestions**: on or off, time of day, usage access, and bringing back apps you
   dismissed or kept.
 - **Focus mode**: on now, distracting apps, and a schedule of as many times as you like:

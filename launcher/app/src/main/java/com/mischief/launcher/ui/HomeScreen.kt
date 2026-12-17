@@ -402,7 +402,7 @@ fun ClockHeader(
     val hours = remember(now, is24h) { SimpleDateFormat(if (is24h) "HH" else "h", locale).format(Date(now)) }
     val minutes = remember(now) { SimpleDateFormat("mm", locale).format(Date(now)) }
     val weather by context.launcherApp.weather.weather.collectAsState()
-    val info = remember(now, is24h, settings.showDate, settings.showBattery, settings.showAlarm, settings.showWeather, weather) {
+    val info = remember(now, is24h, settings.showDate, settings.showBattery, settings.showAlarm, settings.showWeather, weather, settings.alarmShowSource, settings.alarmWithinHours, settings.alarmMutedApps) {
         buildList {
             if (settings.showDate) {
                 add(SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale).format(Date(now)))
@@ -414,8 +414,8 @@ fun ClockHeader(
                 if (level in 0..100) add((if (battery?.isCharging == true) "\u26A1" else "") + "$level%")
             }
             if (settings.showAlarm) {
-                LauncherActions.nextAlarmWithinADay(context)?.let {
-                    add(alarmLabel(it.time, now, is24h, it.setBy, locale))
+                LauncherActions.nextAlarmWithinADay(context, settings.alarmWithinHours, settings.alarmMutedApps)?.let {
+                    add(alarmLabel(it.time, now, is24h, it.setBy.takeIf { settings.alarmShowSource }, locale))
                 }
             }
         }.joinToString("  \u00b7  ")

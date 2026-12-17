@@ -89,6 +89,7 @@ fun ThumbArc(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val accent = MaterialTheme.colorScheme.primary
+    val second = secondColor(settings, accent)
     val iconSize = settings.iconSize.dp
     val iconPx = with(density) { iconSize.toPx() }
     val inset = iconPx / 2 + with(density) { 18.dp.toPx() }
@@ -156,7 +157,7 @@ fun ThumbArc(
                         val thumb = range * range / (range + maxScroll)
                         val from = ARC_START + (range - thumb) * (scroll / maxScroll)
                         drawArc(
-                            color = accent.copy(alpha = 0.8f),
+                            color = second.copy(alpha = 0.85f),
                             startAngle = composeStart(from, from + thumb),
                             sweepAngle = thumb / DEG,
                             useCenter = false,

@@ -121,4 +121,25 @@ class PlacementTest {
             java.util.TimeZone.setDefault(tz)
         }
     }
+
+    @Test
+    fun alarmAndDrawerSettingsSurviveASave() {
+        val st = LauncherSettings(
+            alarmShowSource = false, alarmWithinHours = 3, alarmMutedApps = setOf("com.example.reminder"),
+            drawerOwnTheme = true, drawerAccent = 0xFF1DE9B6.toInt(), drawerTint = 0xFF0A1030.toInt(), drawerDim = 0.9f,
+            letterSize = 1.4f, iconPlate = com.mischief.launcher.data.IconPlate.WHITE,
+        )
+        val back = com.mischief.launcher.data.LauncherPrefs.decodeSettings(com.mischief.launcher.data.LauncherPrefs.encodeSettings(st))
+        assertEquals(st, back)
+    }
+
+    @Test
+    fun whiteAndBlackThemesExist() {
+        val white = ThemePresets.first { it.name == "White" }.apply(LauncherSettings())
+        assertEquals(com.mischief.launcher.data.IconPlate.WHITE, white.iconPlate)
+        val black = ThemePresets.first { it.name == "Black" }.apply(LauncherSettings())
+        assertEquals(com.mischief.launcher.data.IconPlate.BLACK, black.iconPlate)
+        // Every other look puts plates back to glass.
+        assertEquals(com.mischief.launcher.data.IconPlate.GLASS, ThemePresets.first { it.name == "Ember" }.apply(white).iconPlate)
+    }
 }

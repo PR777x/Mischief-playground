@@ -369,11 +369,12 @@ fun DrawerScreen(
                             val offset = (if (showInsights) insights?.itemCount ?: 0 else 0) + 1
                             if (index != null) scope.launch { listState.scrollToItem(index + offset) }
                         },
-                        modifier = Modifier.width(36.dp).fillMaxHeight().padding(vertical = 24.dp),
+                        modifier = Modifier.width((36 * settings.letterSize).coerceAtLeast(28f).dp).fillMaxHeight().padding(vertical = 24.dp),
+                        size = settings.letterSize,
+                        second = secondColor(settings, MaterialTheme.colorScheme.primary),
                     )
                 }
             }
-            activeLetter?.let { LetterBubble(it, Modifier.align(Alignment.CenterEnd).padding(end = 64.dp)) }
         }
         if (query.isBlank() && suggestions.isNotEmpty()) {
             SuggestionRow(suggestions, settings, onAppClick, onAppLongClick)
@@ -459,13 +460,6 @@ private fun ActionRow(label: String, icon: ImageVector, scale: Float, onClick: (
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size((30 * scale).dp).padding(3.dp))
         Spacer(Modifier.width(20.dp))
         Text(label, style = labelStyle(scale))
-    }
-}
-
-@Composable
-private fun LetterBubble(letter: String, modifier: Modifier = Modifier) {
-    Box(modifier.size(76.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
-        Text(letter, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
     }
 }
 

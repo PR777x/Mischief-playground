@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.mischief.launcher.data.AppInfo
 import com.mischief.launcher.data.IconColor
 import com.mischief.launcher.data.IconShape
+import com.mischief.launcher.data.IconPlate
+import androidx.compose.ui.graphics.luminance
 import com.mischief.launcher.data.IconStyle
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.launcherApp
@@ -107,7 +109,14 @@ fun AppIcon(app: AppInfo, settings: LauncherSettings, size: Dp, showDot: Boolean
     val shapeKind = settings.iconShape
     val shape = shapeKind.shape(size)
     val original = settings.iconColor == IconColor.ORIGINAL
+    val plated = settings.iconColor != IconColor.ORIGINAL && shape != null && shapeKind != IconShape.OUTLINE
+    val whitePlate = plated && settings.iconPlate == IconPlate.WHITE
     val filter = icon?.let {
+        // On a white plate a white glyph would vanish: draw it dark (or in the accent, if that's dark enough).
+        if (whitePlate) {
+            val ink = if (settings.iconColor == IconColor.TINTED && accent.luminance() < 0.55f) accent else Color(0xFF141414)
+            return@let ColorFilter.tint(ink)
+        }
         when (settings.iconColor) {
             IconColor.ORIGINAL -> null
             IconColor.MONOCHROME -> if (it.isMonochrome) null else ColorFilter.colorMatrix(grayscale())
@@ -137,18 +146,23 @@ fun AppIcon(app: AppInfo, settings: LauncherSettings, size: Dp, showDot: Boolean
         contentAlignment = Alignment.Center,
     ) {
         // Monochrome icons sit on a plate; full-color icons are cut to the shape instead.
-        val plated = !original && shape != null
+        val onPlate = !original && shape != null
+        val plate = when (settings.iconPlate) {
+            IconPlate.GLASS -> PlateColor
+            IconPlate.WHITE -> Color.White.copy(alpha = 0.94f)
+            IconPlate.BLACK -> Color.Black.copy(alpha = 0.88f)
+        }
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (plated && shapeKind != IconShape.OUTLINE) Modifier.background(PlateColor, shape!!) else Modifier)
+                .then(if (plated) Modifier.background(plate, shape!!) else Modifier)
                 .then(if (shapeKind == IconShape.OUTLINE) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.8f), CircleShape) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             icon?.let {
                 val inner = when {
                     original && shape != null -> Modifier.fillMaxSize().clip(shape)
-                    plated -> Modifier.fillMaxSize(0.62f)
+                    onPlate -> Modifier.fillMaxSize(0.62f)
                     else -> Modifier.fillMaxSize()
                 }
                 Image(bitmap = it.bitmap, contentDescription = app.label, modifier = inner, colorFilter = filter)

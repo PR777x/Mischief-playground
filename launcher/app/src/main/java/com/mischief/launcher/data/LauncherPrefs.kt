@@ -19,6 +19,9 @@ private const val LAUNCH_HISTORY = 120
 enum class ClockFormat { SYSTEM, H12, H24 }
 enum class IconColor { MONOCHROME, TINTED, ORIGINAL }
 enum class IconShape { BARE, CIRCLE, SQUIRCLE, OUTLINE }
+
+/** What a monochrome icon sits on: see-through glass, a white plate (dark glyph) or a black one. */
+enum class IconPlate { GLASS, WHITE, BLACK }
 enum class ClockFont { BEBAS, ANTON, RIGHTEOUS, MONOTON, CREEPSTER, MAJOR_MONO, SYSTEM_BOLD, SYSTEM_LIGHT }
 enum class ClockAlign { START, CENTER, END }
 
@@ -82,6 +85,21 @@ data class LauncherSettings(
     val iconShape: IconShape = IconShape.CIRCLE,
     val iconSize: Float = 48f,
     val iconGlow: Boolean = false,
+    val iconPlate: IconPlate = IconPlate.GLASS,
+    /** Name the app that set the next alarm when it isn't the clock app. */
+    val alarmShowSource: Boolean = true,
+    /** Only show the next alarm once it's this close (hours, 1..24). */
+    val alarmWithinHours: Int = 24,
+    /** Apps (package names) whose alarms the clock line leaves out. */
+    val alarmMutedApps: Set<String> = emptySet(),
+    /** The drawer keeps the main theme, or uses its own accent and background below. */
+    val drawerOwnTheme: Boolean = false,
+    val drawerAccent: Int = 0xFF6C7BFF.toInt(),
+    val drawerTint: Int = 0xFF000000.toInt(),
+    /** How strongly [drawerTint] covers the wallpaper behind the drawer (0..1). */
+    val drawerDim: Float = 0.72f,
+    /** Letter strip size, 1 = normal. */
+    val letterSize: Float = 1f,
     // Clock
     val clockFont: ClockFont = ClockFont.BEBAS,
     val clockSize: Float = 104f,
@@ -360,6 +378,15 @@ class LauncherPrefs(context: Context) {
             put("iconShape", st.iconShape.name)
             put("iconSize", st.iconSize.toDouble())
             put("iconGlow", st.iconGlow)
+            put("iconPlate", st.iconPlate.name)
+            put("alarmShowSource", st.alarmShowSource)
+            put("alarmWithinHours", st.alarmWithinHours)
+            put("alarmMutedApps", JSONArray(st.alarmMutedApps.toList()))
+            put("drawerOwnTheme", st.drawerOwnTheme)
+            put("drawerAccent", st.drawerAccent)
+            put("drawerTint", st.drawerTint)
+            put("drawerDim", st.drawerDim.toDouble())
+            put("letterSize", st.letterSize.toDouble())
             put("clockFont", st.clockFont.name)
             put("clockSize", st.clockSize.toDouble())
             put("clockAlign", st.clockAlign.name)
@@ -418,6 +445,15 @@ class LauncherPrefs(context: Context) {
                 iconShape = enumOr(o.optString("iconShape"), d.iconShape),
                 iconSize = float("iconSize", d.iconSize),
                 iconGlow = bool("iconGlow", d.iconGlow),
+                iconPlate = enumOr(o.optString("iconPlate"), d.iconPlate),
+                alarmShowSource = bool("alarmShowSource", d.alarmShowSource),
+                alarmWithinHours = o.optInt("alarmWithinHours", d.alarmWithinHours).coerceIn(1, 24),
+                alarmMutedApps = o.optJSONArray("alarmMutedApps").strings().toSet(),
+                drawerOwnTheme = bool("drawerOwnTheme", d.drawerOwnTheme),
+                drawerAccent = o.optInt("drawerAccent", d.drawerAccent),
+                drawerTint = o.optInt("drawerTint", d.drawerTint),
+                drawerDim = float("drawerDim", d.drawerDim),
+                letterSize = float("letterSize", d.letterSize),
                 clockFont = enumOr(o.optString("clockFont"), d.clockFont),
                 clockSize = float("clockSize", d.clockSize),
                 clockAlign = enumOr(o.optString("clockAlign"), d.clockAlign),

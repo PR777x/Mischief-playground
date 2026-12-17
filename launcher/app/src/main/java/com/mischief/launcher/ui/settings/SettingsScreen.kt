@@ -20,6 +20,14 @@ import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.ui.ArrangeHomeSheet
 import com.mischief.launcher.ui.HomeArea
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import com.mischief.launcher.ui.secondColor
+import com.mischief.launcher.data.IconPlate
 import com.mischief.launcher.ui.HomeMiniature
 import com.mischief.launcher.ui.HomeEntry
 import com.mischief.launcher.data.IconFit
@@ -211,6 +219,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     // Weather, the daily summary and the widget.
     var showPlaceDialog by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
+    var showAlarmApps by remember { mutableStateOf(false) }
     val widgetId by launcher.widgets.widgetId.collectAsState()
     val widgetInfo = remember(widgetId) { launcher.widgets.info(widgetId) }
     val addWidget = rememberWidgetAdder()
@@ -345,6 +354,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
             }
             item {
+                Label("Second color")
+                Text(
+                    "Paired with the accent in wallpapers, the letter bubble and previews. Auto picks a neighbor.",
+                    color = Subtle,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                ColorRow(SecondSwatches, if (s.accentFromWallpaper) 0 else s.accent2, auto = true) { v ->
+                    update { it.copy(accent2 = v) }
+                }
+            }
+            item {
                 Label("Wallpapers to match")
                 Text(
                     "Drawn in your accent, shaped for your layout. Tap one to set it.",
@@ -377,6 +398,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }) { v -> update { it.copy(iconShape = v) } }
             }
             item { SwitchRow("Glow", "A soft halo in the accent color", s.iconGlow) { v -> update { it.copy(iconGlow = v) } } }
+            item {
+                ChoiceRow("Plate", IconPlate.entries, s.iconPlate, {
+                    when (it) {
+                        IconPlate.GLASS -> "Glass"
+                        IconPlate.WHITE -> "White"
+                        IconPlate.BLACK -> "Black"
+                    }
+                }) { v -> update { it.copy(iconPlate = v) } }
+            }
 
             // ---- Clock
             item { SectionHeader("Clock") }
@@ -410,7 +440,25 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item { SwitchRow("Date", null, s.showDate) { v -> update { it.copy(showDate = v) } } }
             item { SwitchRow("Battery", null, s.showBattery) { v -> update { it.copy(showBattery = v) } } }
-            item { SwitchRow("Next alarm", "When one is set within a day", s.showAlarm) { v -> update { it.copy(showAlarm = v) } } }
+            item { SwitchRow("Next alarm", "When one is coming up", s.showAlarm) { v -> update { it.copy(showAlarm = v) } } }
+            if (s.showAlarm) {
+                item {
+                    ChoiceRow("Show it", listOf(1, 3, 8, 12, 24), s.alarmWithinHours, {
+                        if (it == 24) "Within a day" else "${it}h before"
+                    }) { v -> update { it.copy(alarmWithinHours = v) } }
+                }
+                item {
+                    SwitchRow("Name the app that set it", "When it isn't your clock app, like \u201c\u00b7 Reminder\u201d", s.alarmShowSource) { v ->
+                        update { it.copy(alarmShowSource = v) }
+                    }
+                }
+                item {
+                    ClickRow(
+                        "Alarms from",
+                        if (s.alarmMutedApps.isEmpty()) "All apps" else "${s.alarmMutedApps.size} app${if (s.alarmMutedApps.size == 1) "" else "s"} left out",
+                    ) { showAlarmApps = true }
+                }
+            }
 
                     item { Spacer(Modifier.height(24.dp)) }
                 }
@@ -601,6 +649,28 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item { SwitchRow("Letter strip", "A to Z along the edge, to jump", s.showLetterStrip) { v -> update { it.copy(showLetterStrip = v) } } }
+            if (s.showLetterStrip) {
+                item { SliderRow("Letter size", s.letterSize, 0.8f..1.6f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(letterSize = v) } } }
+            }
+            item { SectionHeader("Drawer look") }
+            item {
+                ChoiceRow("Theme", listOf(false, true), s.drawerOwnTheme, { if (it) "Its own" else "Keep main theme" }) { v ->
+                    update { it.copy(drawerOwnTheme = v) }
+                }
+            }
+            if (s.drawerOwnTheme) {
+                item {
+                    Label("Drawer accent")
+                    ColorRow(AccentSwatches.map { it.toArgb() } + 0xFFFFFFFF.toInt(), s.drawerAccent, auto = false) { v ->
+                        update { it.copy(drawerAccent = v) }
+                    }
+                }
+                item {
+                    Label("Background")
+                    ColorRow(DrawerTints, s.drawerTint, auto = false) { v -> update { it.copy(drawerTint = v) } }
+                }
+                item { SliderRow("Background strength", s.drawerDim, 0.3f..1f, { opacityLabel(it) }) { v -> update { it.copy(drawerDim = v) } } }
+            }
             item { SliderRow("Text size", s.textScale, 0.85f..1.3f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(textScale = v) } } }
 
             // ---- Suggestions
@@ -826,6 +896,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             onDismiss = { showPlaceDialog = false },
         )
     }
+    if (showAlarmApps) {
+        AlarmAppsDialog(s.alarmMutedApps, onChange = { muted -> update { it.copy(alarmMutedApps = muted) } }) { showAlarmApps = false }
+    }
     if (showArrange) {
         val byKey = entries.associateBy { it.key }
         val homeEntries = state.home.mapNotNull { key ->
@@ -870,7 +943,8 @@ fun SettingsScreen(onBack: () -> Unit) {
 @Composable
 private fun LivePreview(settings: LauncherSettings, entries: List<HomeEntry>) {
     val accent = MaterialTheme.colorScheme.primary
-    val wallpaper = Brush.verticalGradient(listOf(accent.copy(alpha = 0.45f), Color(0xFF101010), Color(0xFF050505)))
+    val second = secondColor(settings, accent)
+    val wallpaper = Brush.verticalGradient(listOf(accent.copy(alpha = 0.45f), second.copy(alpha = 0.25f).compositeOver(Color(0xFF101010)), Color(0xFF050505)))
     Row(
         Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -899,6 +973,94 @@ private fun LivePreview(settings: LauncherSettings, entries: List<HomeEntry>) {
             }
         }
     }
+}
+
+/** Second-color choices: the accents plus white, silver, black and two deep tones. */
+private val SecondSwatches: List<Int> = AccentSwatches.map { it.toArgb() } +
+    listOf(0xFFFFFFFF, 0xFFB8C4D6, 0xFF000000, 0xFF1B1F4A, 0xFF3A1C71).map { it.toInt() }
+
+/** Backgrounds for a drawer with its own theme: black and dark tints that keep white text readable. */
+private val DrawerTints: List<Int> =
+    listOf(0xFF000000, 0xFF1E1E1E, 0xFF0A1030, 0xFF1E0A2A, 0xFF06201A, 0xFF2A0610, 0xFF2A1A00).map { it.toInt() }
+
+/** A row of round color swatches; with [auto], a first "Auto" choice that stands for 0. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorRow(colors: List<Int>, selected: Int, auto: Boolean, onPick: (Int) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (auto) {
+            Box(
+                Modifier
+                    .height(36.dp)
+                    .border(if (selected == 0) 2.dp else 1.dp, if (selected == 0) Color.White else Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
+                    .clickable { onPick(0) }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Auto", color = Color.White, fontSize = 14.sp) }
+        }
+        colors.forEach { c ->
+            val color = Color(c)
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .background(color, CircleShape)
+                    .border(
+                        if (c == selected) 2.dp else 1.dp,
+                        if (c == selected) MaterialTheme.colorScheme.primary.takeIf { it != color } ?: Color.Gray else Color.White.copy(alpha = 0.2f),
+                        CircleShape,
+                    )
+                    .clickable { onPick(c) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (c == selected) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = if (color.luminance() > 0.5f) Color.Black else Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Tick which apps' alarms show under the clock. Android only reports the very next alarm. */
+@Composable
+private fun AlarmAppsDialog(muted: Set<String>, onChange: (Set<String>) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val apps = remember { LauncherActions.alarmApps(context) }
+    var off by remember { mutableStateOf(muted) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Alarms from") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Untick an app to keep its alarms off the clock line. Your phone only shares the very next " +
+                        "alarm, so while an unticked app's alarm is next, none shows.",
+                    fontSize = 13.sp,
+                    color = Subtle,
+                )
+                if (apps.isEmpty()) Text("No clock or calendar apps found.", modifier = Modifier.padding(top = 12.dp))
+                apps.forEach { (pkg, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { off = if (pkg in off) off - pkg else off + pkg }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = pkg !in off, onCheckedChange = { on -> off = if (on) off - pkg else off + pkg })
+                        Text(label, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onChange(off); onDismiss() }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

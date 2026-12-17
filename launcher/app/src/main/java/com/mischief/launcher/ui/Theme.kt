@@ -26,6 +26,7 @@ import com.mischief.launcher.R
 import com.mischief.launcher.data.ClockFont
 import com.mischief.launcher.data.IconColor
 import com.mischief.launcher.data.IconShape
+import com.mischief.launcher.data.IconPlate
 import com.mischief.launcher.data.LauncherSettings
 
 val SheetColor = Color(0xFF151515)
@@ -120,100 +121,113 @@ val ClockFont.weight: FontWeight
         else -> FontWeight.Normal
     }
 
+/** The theme's second color: the one picked, or a neighbor of [accent] on the color wheel. */
+fun secondColor(settings: LauncherSettings, accent: Color): Color =
+    if (settings.accent2 != 0 && !settings.accentFromWallpaper) Color(settings.accent2)
+    else Color(com.mischief.launcher.data.rotateHue(accent.toArgb(), 38f))
+
 /** Ready-made looks. Picking one sets these options; everything stays adjustable afterwards. */
 data class ThemePreset(val name: String, val apply: (LauncherSettings) -> LauncherSettings)
 
 val ThemePresets: List<ThemePreset> = listOf(
     ThemePreset("Ember") {
-        it.copy(accent = 0xFFFF3B3B.toInt(), accent2 = 0xFFFF8A00.toInt(), accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
+        it.copy(accent = 0xFFFF3B3B.toInt(), accent2 = 0xFFFF8A00.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.CIRCLE, iconGlow = false)
     },
     ThemePreset("Carnival") {
-        it.copy(accent = 0xFFFF2E63.toInt(), accent2 = 0xFFFFC53D.toInt(), accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
+        it.copy(accent = 0xFFFF2E63.toInt(), accent2 = 0xFFFFC53D.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
             iconColor = IconColor.TINTED, iconShape = IconShape.BARE, iconGlow = true)
     },
     ThemePreset("Neon") {
-        it.copy(accent = 0xFF39FF88.toInt(), accent2 = 0xFF00B3FF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
+        it.copy(accent = 0xFF39FF88.toInt(), accent2 = 0xFF00B3FF.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
             iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconGlow = true)
     },
     ThemePreset("Midnight") {
-        it.copy(accent = 0xFF6C7BFF.toInt(), accent2 = 0xFF2A1B6B.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+        it.copy(accent = 0xFF6C7BFF.toInt(), accent2 = 0xFF2A1B6B.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconGlow = false)
     },
     ThemePreset("Mono") {
-        it.copy(accent = 0xFFEDEDED.toInt(), accent2 = 0xFF5A5A5A.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
+        it.copy(accent = 0xFFEDEDED.toInt(), accent2 = 0xFF5A5A5A.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.BARE, iconGlow = false)
     },
     ThemePreset("Crimson") {
-        it.copy(accent = 0xFFD7263D.toInt(), accent2 = 0xFF3D0010.toInt(), accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
+        it.copy(accent = 0xFFD7263D.toInt(), accent2 = 0xFF3D0010.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.CIRCLE, iconGlow = true)
     },
     ThemePreset("Abyss") {
-        it.copy(accent = 0xFF2FB8FF.toInt(), accent2 = 0xFF1B3BFF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+        it.copy(accent = 0xFF2FB8FF.toInt(), accent2 = 0xFF1B3BFF.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
             iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconGlow = true)
     },
     ThemePreset("Synthwave") {
-        it.copy(accent = 0xFFFF2E8A.toInt(), accent2 = 0xFF7B2FFF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
+        it.copy(accent = 0xFFFF2E8A.toInt(), accent2 = 0xFF7B2FFF.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
             iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconGlow = true)
     },
     ThemePreset("Phantom") {
-        it.copy(accent = 0xFFB44DFF.toInt(), accent2 = 0xFF2E0F5C.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
+        it.copy(accent = 0xFFB44DFF.toInt(), accent2 = 0xFF2E0F5C.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
             iconColor = IconColor.TINTED, iconShape = IconShape.BARE, iconGlow = true)
     },
     ThemePreset("Toxic") {
-        it.copy(accent = 0xFFC6FF3D.toInt(), accent2 = 0xFF00A86B.toInt(), accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
+        it.copy(accent = 0xFFC6FF3D.toInt(), accent2 = 0xFF00A86B.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
             iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconGlow = false)
     },
     ThemePreset("Sunset") {
-        it.copy(accent = 0xFFFF8A3D.toInt(), accent2 = 0xFFFF2E63.toInt(), accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
+        it.copy(accent = 0xFFFF8A3D.toInt(), accent2 = 0xFFFF2E63.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconGlow = false)
     },
     ThemePreset("Gilded") {
-        it.copy(accent = 0xFFFFC53D.toInt(), accent2 = 0xFF5C3A00.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+        it.copy(accent = 0xFFFFC53D.toInt(), accent2 = 0xFF5C3A00.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.BARE, iconGlow = false)
     },
     ThemePreset("Frost") {
-        it.copy(accent = 0xFF9FE8FF.toInt(), accent2 = 0xFF3D6BFF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.ANTON,
+        it.copy(accent = 0xFF9FE8FF.toInt(), accent2 = 0xFF3D6BFF.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.ANTON,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconGlow = false)
     },
     ThemePreset("Sakura") {
-        it.copy(accent = 0xFFFF9EC7.toInt(), accent2 = 0xFF9B5CFF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
+        it.copy(accent = 0xFFFF9EC7.toInt(), accent2 = 0xFF9B5CFF.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
             iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconGlow = false)
     },
     ThemePreset("Aurora") {
-        it.copy(accent = 0xFF3DFFB4.toInt(), accent2 = 0xFF8A4DFF.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+        it.copy(accent = 0xFF3DFFB4.toInt(), accent2 = 0xFF8A4DFF.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
             iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconGlow = true)
     },
     ThemePreset("Vaporwave") {
-        it.copy(accent = 0xFFFF71CE.toInt(), accent2 = 0xFF01CDFE.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
+        it.copy(accent = 0xFFFF71CE.toInt(), accent2 = 0xFF01CDFE.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.MONOTON,
             iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconGlow = true)
     },
     ThemePreset("Noir") {
-        it.copy(accent = 0xFFE0E0E0.toInt(), accent2 = 0xFF3A3A3A.toInt(), accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
+        it.copy(accent = 0xFFE0E0E0.toInt(), accent2 = 0xFF3A3A3A.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.BEBAS,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.BARE, iconGlow = false)
     },
     ThemePreset("Inferno") {
-        it.copy(accent = 0xFFFF5A1F.toInt(), accent2 = 0xFFB0002B.toInt(), accentFromWallpaper = false, clockFont = ClockFont.ANTON,
+        it.copy(accent = 0xFFFF5A1F.toInt(), accent2 = 0xFFB0002B.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.ANTON,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.CIRCLE, iconGlow = true)
     },
     ThemePreset("Matrix") {
-        it.copy(accent = 0xFF00FF66.toInt(), accent2 = 0xFF004D1F.toInt(), accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
+        it.copy(accent = 0xFF00FF66.toInt(), accent2 = 0xFF004D1F.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.MAJOR_MONO,
             iconColor = IconColor.TINTED, iconShape = IconShape.BARE, iconGlow = true)
     },
     ThemePreset("Royal") {
-        it.copy(accent = 0xFFC9A44C.toInt(), accent2 = 0xFF3A1C71.toInt(), accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
+        it.copy(accent = 0xFFC9A44C.toInt(), accent2 = 0xFF3A1C71.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.RIGHTEOUS,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconGlow = false)
     },
     ThemePreset("Deep Sea") {
-        it.copy(accent = 0xFF00E5FF.toInt(), accent2 = 0xFF0033AA.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+        it.copy(accent = 0xFF00E5FF.toInt(), accent2 = 0xFF0033AA.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
             iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconGlow = false)
     },
     ThemePreset("Blood Moon") {
-        it.copy(accent = 0xFFFF1E1E.toInt(), accent2 = 0xFF4A0000.toInt(), accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
+        it.copy(accent = 0xFFFF1E1E.toInt(), accent2 = 0xFF4A0000.toInt(), iconPlate = IconPlate.GLASS, accentFromWallpaper = false, clockFont = ClockFont.CREEPSTER,
             iconColor = IconColor.MONOCHROME, iconShape = IconShape.CIRCLE, iconGlow = true)
     },
+    ThemePreset("White") {
+        it.copy(accent = 0xFFFFFFFF.toInt(), accent2 = 0xFFB8C4D6.toInt(), accentFromWallpaper = false, clockFont = ClockFont.SYSTEM_LIGHT,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.CIRCLE, iconPlate = IconPlate.WHITE, iconGlow = false)
+    },
+    ThemePreset("Black") {
+        it.copy(accent = 0xFF8C8C8C.toInt(), accent2 = 0xFF000000.toInt(), accentFromWallpaper = false, clockFont = ClockFont.ANTON,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconPlate = IconPlate.BLACK, iconGlow = false)
+    },
     ThemePreset("Wallpaper") {
-        it.copy(accentFromWallpaper = true, accent2 = 0, clockFont = ClockFont.ANTON,
+        it.copy(accentFromWallpaper = true, accent2 = 0, iconPlate = IconPlate.GLASS, clockFont = ClockFont.ANTON,
             iconColor = IconColor.ORIGINAL, iconShape = IconShape.SQUIRCLE, iconGlow = false)
     },
 )

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.data.FOCUS_FOREVER
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.data.Folder
@@ -259,7 +260,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         Modifier.fillMaxSize().drawBehind {
             // Darken the wallpaper as the drawer slides in.
             val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
-            drawRect(Color.Black.copy(alpha = 0.72f * progress))
+            val own = settings.drawerOwnTheme
+            drawRect((if (own) Color(settings.drawerTint) else Color.Black).copy(alpha = (if (own) settings.drawerDim else 0.72f) * progress))
         },
     ) {
         VerticalPager(
@@ -300,6 +302,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onFocusClick = { showFocusSheet = true },
                 )
             } else {
+                // The drawer can keep the main theme or have its own accent.
+                DrawerTheme(settings) {
                 DrawerScreen(
                     entries = entries,
                     folders = folders,
@@ -324,6 +328,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onDeleteTag = prefs::deleteTag,
                     onMoveTag = prefs::moveTag,
                 )
+                }
             }
         }
     }
@@ -600,4 +605,9 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         )
         null -> Unit
     }
+}
+
+@Composable
+private fun DrawerTheme(settings: LauncherSettings, content: @Composable () -> Unit) {
+    if (settings.drawerOwnTheme) LauncherTheme(Color(settings.drawerAccent), content) else content()
 }
