@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import com.mischief.launcher.data.ClockAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +87,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -146,7 +149,7 @@ fun HomeWidget(
         val left = widgetBaseLeft(settings.widgetAlign, full, frame.width) + frame.x
         Box(
             Modifier
-                .offset(left.dp, frame.y.dp)
+                .offset { IntOffset((left * density).roundToInt(), (frame.y * density).roundToInt()) }
                 .size(frame.width.dp, frame.height.dp),
         ) {
             if (preview) {
@@ -173,6 +176,7 @@ fun HomeWidget(
                 val align by rememberUpdatedState(settings.widgetAlign)
                 val commit by rememberUpdatedState(onEdited)
                 WidgetEditOverlay(
+                    frame = frame,
                     onMove = { dx, dy ->
                         val f = live ?: frameNow
                         live = clampWidgetFrame(f.copy(x = f.x + dx, y = f.y + dy), align, full)
@@ -228,9 +232,14 @@ private suspend fun PointerInputScope.followFinger(onEnd: () -> Unit, onDrag: (F
     }
 }
 
-/** The outline, the corner handle and "Done" shown while moving or resizing the widget. */
+/**
+ * What shows while moving or resizing the widget. The widget itself stays fully visible: only
+ * an outline and small corner dots sit on it, and the size readout and Done float in a bar
+ * just outside it (above, or below when it's near the top of the screen).
+ */
 @Composable
 private fun BoxScope.WidgetEditOverlay(
+    frame: WidgetFrame,
     onMove: (Float, Float) -> Unit,
     onResize: (Float, Float) -> Unit,
     onRelease: () -> Unit,
@@ -238,35 +247,58 @@ private fun BoxScope.WidgetEditOverlay(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current.density
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
+    // Near the top of the screen there's no room above the widget for the bar.
+    var barBelow by remember { mutableStateOf(false) }
     Box(
         Modifier
             .matchParentSize()
-            .background(Color.Black.copy(alpha = 0.35f), shape)
+            .onGloballyPositioned { barBelow = it.positionInRoot().y < 120f * density }
             .border(2.dp, accent, shape)
             .pointerInput(Unit) { followFinger(onRelease) { dx, dy -> onMove(dx / density, dy / density) } },
+    )
+    // Small dots on the corners show where the edges are; only the bottom-right one resizes.
+    val dot = Modifier.size(10.dp).background(accent, CircleShape).border(1.5.dp, Color.White, CircleShape)
+    Box(dot.align(Alignment.TopStart).offset((-4).dp, (-4).dp))
+    Box(dot.align(Alignment.TopEnd).offset(4.dp, (-4).dp))
+    Box(dot.align(Alignment.BottomStart).offset((-4).dp, 4.dp))
+    // The grip: a bigger touch area than it looks, half outside the widget so it hides little.
+    Box(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .offset(14.dp, 14.dp)
+            .size(44.dp)
+            .pointerInput(Unit) { followFinger(onRelease) { dx, dy -> onResize(dx / density, dy / density) } },
+        contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Drag to move \u00b7 corner to resize", color = Color.White, fontSize = 13.sp)
-            Text(
-                "Done",
-                color = Color.Black,
-                fontSize = 14.sp,
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(accent)
-                    .clickable(onClick = onDone)
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
-            )
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .size(36.dp)
-                .padding(4.dp)
-                .background(accent, CircleShape)
-                .pointerInput(Unit) { followFinger(onRelease) { dx, dy -> onResize(dx / density, dy / density) } },
+        Box(Modifier.size(20.dp).background(accent, CircleShape).border(2.dp, Color.White, CircleShape))
+    }
+    Row(
+        Modifier
+            .align(if (barBelow) Alignment.BottomCenter else Alignment.TopCenter)
+            .offset { IntOffset(0, ((if (barBelow) 52 else -52) * density).roundToInt()) }
+            .background(Color(0xE6121212), RoundedCornerShape(50))
+            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(50))
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${frame.width.roundToInt()} \u00d7 ${frame.height.roundToInt()}",
+            color = Color.White,
+            fontSize = 13.sp,
+            maxLines = 1,
+        )
+        Text(
+            "Done",
+            color = Color.Black,
+            fontSize = 14.sp,
+            maxLines = 1,
+            modifier = Modifier
+                .padding(start = 10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(accent)
+                .clickable(onClick = onDone)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
         )
     }
 }

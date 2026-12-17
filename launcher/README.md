@@ -83,8 +83,8 @@ real apps' icons.*
   ("Standup at 10:30") and your screen time so far.
 - **One widget** under the clock (your fitness widget, say). Long-press it to set its width,
   height, side (left, center, right) and how far up or down it sits, swap it or remove it.
-  **Move & resize** puts handles on it right on the home screen: drag it anywhere, pull the
-  corner to size it, tap Done (or Back). Its original spot stays reserved, so moving it never
+  **Move & resize** outlines it right on the home screen, leaving it fully visible: drag it anywhere, pull the
+  corner to size it, and watch the live size in the bar above it; tap Done (or Back). Its original spot stays reserved, so moving it never
   shuffles your apps. **Reset size & position** puts it back.
 - The newest notification shows as a small pill under the clock. Tap it to open it.
   Apps with notifications get a dot (both optional, need notification access).
