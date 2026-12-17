@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
+import androidx.core.content.FileProvider
 import com.mischief.launcher.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,8 @@ data class UpdateInfo(
     val apkUrl: String,
     val sizeBytes: Long,
     val notes: String,
+    /** The release's page on GitHub, to download it by hand if installing here doesn't work. */
+    val pageUrl: String = "",
 )
 
 sealed interface UpdateStatus {
@@ -34,6 +37,8 @@ sealed interface UpdateStatus {
     data object UpToDate : UpdateStatus
     data class Downloading(val progress: Float) : UpdateStatus
     data object Installing : UpdateStatus
+    /** Android's installer is open; finishing is up to the user there. */
+    data object HandedOff : UpdateStatus
     /** Android asks the user to allow installs from this app first. */
     data object NeedsInstallPermission : UpdateStatus
     data class Failed(val message: String) : UpdateStatus
@@ -83,7 +88,14 @@ class Updater(private val context: Context) {
         try {
             val apk = withContext(Dispatchers.IO) { download(info) }
             _status.value = UpdateStatus.Installing
-            withContext(Dispatchers.IO) { commit(apk, info.versionCode) }
+            // Android's own installer screen, the same one that opens for a downloaded APK.
+            // Some phones (Samsung among them) never finish a session install that an app
+            // starts for itself, so that's only the fallback.
+            if (openSystemInstaller(apk)) {
+                _status.value = UpdateStatus.HandedOff
+            } else {
+                withContext(Dispatchers.IO) { commit(apk, info.versionCode) }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Update failed", e)
             _status.value = UpdateStatus.Failed("Download failed. Try again in a moment.")
@@ -115,6 +127,7 @@ class Updater(private val context: Context) {
                 apkUrl = apk.getString("browser_download_url"),
                 sizeBytes = apk.optLong("size"),
                 notes = json.optString("body"),
+                pageUrl = json.optString("html_url"),
             )
         } finally {
             conn.disconnect()
@@ -150,6 +163,18 @@ class Updater(private val context: Context) {
             conn.disconnect()
         }
         return file
+    }
+
+    private fun openSystemInstaller(apk: File): Boolean = runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        true
+    }.getOrElse {
+        Log.w(TAG, "No installer screen for the update", it)
+        false
     }
 
     private fun commit(apk: File, versionCode: Int) {

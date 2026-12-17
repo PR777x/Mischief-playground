@@ -137,5 +137,16 @@
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
 
+        <!-- Lets Android's installer read a downloaded update. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
+
     </application>
 </manifest>

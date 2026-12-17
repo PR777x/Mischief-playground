@@ -4,6 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -107,10 +110,28 @@ fun UpdateCard(update: UpdateInfo, status: UpdateStatus, onInstall: () -> Unit) 
         if (update.notes.isNotBlank()) {
             Text(update.notes, color = Subtle, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(updateStatusText(status), color = Subtle, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        val statusText = updateStatusText(status)
+        if (statusText.isNotEmpty()) {
+            Text(statusText, color = Subtle, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+            // A way out if installing from here doesn't work on this phone: download it in the browser.
+            if ((status is UpdateStatus.HandedOff || status is UpdateStatus.Failed) && update.pageUrl.isNotBlank()) {
+                val context = LocalContext.current
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) { Text("Get it from GitHub") }
+            }
             val busy = status is UpdateStatus.Downloading || status is UpdateStatus.Installing
-            Button(onClick = onInstall, enabled = !busy) { Text(if (busy) "Installing\u2026" else "Install") }
+            Button(onClick = onInstall, enabled = !busy) {
+                Text(
+                    when {
+                        busy -> "Installing\u2026"
+                        status is UpdateStatus.HandedOff || status is UpdateStatus.Failed -> "Try again"
+                        else -> "Install"
+                    },
+                )
+            }
         }
     }
 }
@@ -121,6 +142,7 @@ fun updateStatusText(status: UpdateStatus): String = when (status) {
     UpdateStatus.Checking -> "Checking\u2026"
     is UpdateStatus.Downloading -> "Downloading ${(status.progress * 100).toInt()}%"
     UpdateStatus.Installing -> "Handing it to Android\u2026"
+    UpdateStatus.HandedOff -> "Tap Update in Android's installer. If nothing changes, try again or get it from GitHub."
     UpdateStatus.NeedsInstallPermission -> "Allow installs from this app first, then tap Install again"
     is UpdateStatus.Failed -> status.message
 }
