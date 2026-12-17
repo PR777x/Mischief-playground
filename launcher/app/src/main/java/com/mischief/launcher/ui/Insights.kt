@@ -118,3 +118,49 @@ fun formatBytes(bytes: Long): String {
         else -> String.format(Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
     }
 }
+
+/** How often an app is opened around [hour]: that hour counts in full, the hours on either side half. */
+fun nearHour(counts: IntArray?, hour: Int): Float {
+    if (counts == null || counts.size != 24) return 0f
+    return counts[hour] + 0.5f * (counts[(hour + 23) % 24] + counts[(hour + 1) % 24])
+}
+
+/** Launches from this launcher as 24 hourly counts per app key. Launches with no hour (-1) are skipped. */
+fun hourlyLaunches(launches: List<String>, hours: List<Int>): Map<String, IntArray> {
+    val result = HashMap<String, IntArray>()
+    launches.zip(hours).forEach { (key, hour) ->
+        if (hour in 0..23) result.getOrPut(key) { IntArray(24) }[hour]++
+    }
+    return result
+}
+
+/**
+ * The suggestion chips: the apps you open most, best first. With [timeAware], what you
+ * usually open around [hour] counts for much more, so mornings and evenings get different
+ * chips. Phone-wide numbers are by package (personal profile only); launcher numbers by app
+ * key, and they count double since they're opens from right here.
+ */
+fun <T> rankForNow(
+    apps: List<T>,
+    facts: (T) -> AppFacts,
+    phoneTotals: Map<String, Int>?,
+    phoneHourly: Map<String, IntArray>?,
+    launchTotals: Map<String, Int>,
+    launchHourly: Map<String, IntArray>,
+    hour: Int,
+    timeAware: Boolean,
+    limit: Int = 8,
+): List<T> = apps
+    .map { item ->
+        val f = facts(item)
+        val phoneTotal = if (f.isWorkProfile) 0 else phoneTotals?.get(f.packageName) ?: 0
+        val total = phoneTotal + 2f * (launchTotals[f.key] ?: 0)
+        val near = (if (f.isWorkProfile) 0f else nearHour(phoneHourly?.get(f.packageName), hour)) +
+            2f * nearHour(launchHourly[f.key], hour)
+        item to if (timeAware) 2f * near + total / 4f else total
+    }
+    .filter { it.second > 0f }
+    .sortedByDescending { it.second }
+    .map { it.first }
+    .distinctBy { facts(it).let { f -> f.packageName to f.isWorkProfile } }
+    .take(limit)

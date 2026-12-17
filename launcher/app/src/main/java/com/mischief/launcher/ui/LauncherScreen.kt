@@ -21,8 +21,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.mischief.launcher.data.DrawerView
+import com.mischief.launcher.data.FOCUS_FOREVER
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.data.Folder
+import com.mischief.launcher.data.categorize
+import com.mischief.launcher.data.categoryNamed
+import com.mischief.launcher.data.focusTurnedOff
+import com.mischief.launcher.data.isFocusActive
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableLongStateOf
+import java.util.Calendar
 import com.mischief.launcher.launcherApp
 import com.mischief.launcher.update.UpdateStatus
 import com.mischief.launcher.notifications.NotificationCenter
@@ -37,6 +46,8 @@ private sealed interface DialogState {
     data class RenameFolder(val folder: Folder) : DialogState
     data class NewFolder(val appKey: String?) : DialogState
     data class PickFolder(val appKey: String) : DialogState
+    data class PickCategory(val entry: AppEntry) : DialogState
+    data class FocusGate(val entry: AppEntry) : DialogState
 }
 
 /**
@@ -54,15 +65,29 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     val settings = state.settings
     val notifications = allNotifications
 
-    val entries = remember(apps, state.hidden, state.renames) { buildEntries(apps, state.hidden, state.renames) }
-    val byKey = remember(entries) { entries.associateBy { it.key } }
-    val folders = remember(state.folders, byKey) {
-        state.folders.map { f -> HomeEntry.FolderEntry(f, f.apps.mapNotNull { byKey[it] }) }
+    // The time, to the minute: focus schedules and time-of-day suggestions follow it.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            now = System.currentTimeMillis()
+        }
     }
-    val homeEntries = remember(state.home, folders, byKey) {
+    val hour = remember(now) { Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY) }
+    val focusActive = isFocusActive(settings, now)
+    val focusHidden = if (focusActive) state.focusApps else emptySet()
+
+    val entries = remember(apps, state.hidden, state.renames, state.categoryOverrides) {
+        buildEntries(apps, state.hidden, state.renames, state.categoryOverrides)
+    }
+    val byKey = remember(entries) { entries.associateBy { it.key } }
+    val folders = remember(state.folders, byKey, focusHidden) {
+        state.folders.map { f -> HomeEntry.FolderEntry(f, f.apps.filter { it !in focusHidden }.mapNotNull { byKey[it] }) }
+    }
+    val homeEntries = remember(state.home, folders, byKey, focusHidden) {
         state.home.mapNotNull { key ->
             if (key.startsWith(FOLDER_PREFIX)) folders.find { it.key == key }
-            else byKey[key]?.let { HomeEntry.App(it) }
+            else byKey[key]?.takeIf { key !in focusHidden }?.let { HomeEntry.App(it) }
         }
     }
     val peek = remember(notifications, entries) {
@@ -75,14 +100,21 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     val usageSnapshot by usageRepo.snapshot.collectAsState()
     val hasUsageAccess by usageRepo.hasAccess.collectAsState()
 
-    // Most-used apps first (phone-wide when usage access is on, plus opens from here);
-    // fall back to the home screen while there's no history yet.
-    val suggestions = remember(state.usage, usageSnapshot, entries, homeEntries) {
-        fun score(e: AppEntry): Int {
-            val phone = if (e.app.isWorkProfile) 0 else usageSnapshot?.recent?.get(e.app.packageName)?.opens ?: 0
-            return phone + 2 * (state.usage[e.key] ?: 0)
-        }
-        val used = entries.map { it to score(it) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+    // Most-used apps first (phone-wide when usage access is on, plus opens from here), leaning
+    // toward what you open at this time of day; the home screen fills in while there's no history.
+    val launchHourly = remember(state.launches, state.launchHours) { hourlyLaunches(state.launches, state.launchHours) }
+    val suggestions = remember(state.usage, usageSnapshot, entries, homeEntries, hour, settings.timeAwareSuggestions, focusHidden) {
+        val candidates = entries.filter { it.key !in focusHidden }
+        val used = rankForNow(
+            apps = candidates,
+            facts = { it.app },
+            phoneTotals = usageSnapshot?.recent?.mapValues { it.value.opens },
+            phoneHourly = usageSnapshot?.hourlyOpens,
+            launchTotals = state.usage,
+            launchHourly = launchHourly,
+            hour = hour,
+            timeAware = settings.timeAwareSuggestions,
+        )
         val fallback = homeEntries.filterIsInstance<HomeEntry.App>().map { it.entry }
         (used + fallback).distinctBy { it.key }.take(8)
     }
@@ -92,7 +124,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         state.home.toSet() + state.folders.filter { FOLDER_PREFIX + it.id in state.home }.flatMap { it.apps }
     }
     val forHome = remember(entries, onHome, state.dismissedSuggestions, usageSnapshot, state.usage) {
-        suggestForHome(entries, { it.app }, onHome, state.dismissedSuggestions, usageSnapshot?.recent, state.usage)
+        suggestForHome(entries, { it.app }, onHome, state.dismissedSuggestions + state.focusApps, usageSnapshot?.recent, state.usage)
     }
     val unusedApps = remember(entries, usageSnapshot, state.keptApps) {
         usageSnapshot?.let { u -> findUnused(entries, { it.app }, u.lastUsed, u.protectedPackages, state.keptApps, u.takenAt) }
@@ -133,6 +165,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     var showHomeMenu by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
     var showWidgetMenu by remember { mutableStateOf(false) }
+    var showFocusSheet by remember { mutableStateOf(false) }
+    var showFocusApps by remember { mutableStateOf(false) }
     val widgetId by launcher.widgets.widgetId.collectAsState()
     val addWidget = rememberWidgetAdder()
 
@@ -145,6 +179,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         showHomeMenu = false
         showWidgetMenu = false
         showWidgetPicker = false
+        showFocusSheet = false
+        showFocusApps = false
         dialog = null
     }
 
@@ -165,6 +201,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     }
     // Usage numbers: re-read on coming back (e.g. from granting access) and on opening the drawer.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        now = System.currentTimeMillis()
         scope.launch { usageRepo.refresh() }
         scope.launch { updater.check() }
         scope.launch { launcher.weather.refresh(prefs.state.value.settings) }
@@ -178,10 +215,12 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
     }
 
-    val launch: (AppEntry) -> Unit = {
+    val openApp: (AppEntry) -> Unit = {
         prefs.recordLaunch(it.key)
         LauncherActions.launch(context, it.app)
     }
+    // Apps focus mode hides still open from search, after a pause.
+    val launch: (AppEntry) -> Unit = { if (it.key in focusHidden) dialog = DialogState.FocusGate(it) else openApp(it) }
     val insightActions = remember(prefs, context, scope) {
         InsightActions(
             onInstallUpdate = { info ->
@@ -236,6 +275,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onSwipeDown = { if (settings.swipeDownForNotifications) LauncherActions.expandNotifications(context) },
                     onLongPressEmpty = { showHomeMenu = true },
                     onWidgetLongPress = { showWidgetMenu = true },
+                    focusStatus = if (focusActive) focusLabel(settings, now) else null,
+                    onFocusClick = { showFocusSheet = true },
                 )
             } else {
                 DrawerScreen(
@@ -247,6 +288,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     usage = state.usage,
                     insights = insights,
                     insightActions = insightActions,
+                    focusHidden = focusHidden,
+                    onDrawerViewChange = { v -> prefs.updateSettings { it.copy(drawerView = v) } },
                     isActive = pagerState.settledPage == 1,
                     searchFocusToken = searchFocusToken,
                     onAppClick = launch,
@@ -270,6 +313,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             canMoveUp = index > 0,
             canMoveDown = index in 0 until state.home.lastIndex,
             folderName = target.folderId?.let { id -> state.folders.find { it.id == id }?.name },
+            distracting = key in state.focusApps,
             onDismiss = { appSheet = null },
             onAction = { action ->
                 // Moving keeps the menu open so you can move several steps.
@@ -282,6 +326,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     AppAction.AddToFolder -> dialog =
                         if (state.folders.isEmpty()) DialogState.NewFolder(key) else DialogState.PickFolder(key)
                     AppAction.RemoveFromFolder -> target.folderId?.let { prefs.removeFromFolder(it, key) }
+                    AppAction.Category -> dialog = DialogState.PickCategory(target.entry)
+                    AppAction.ToggleFocus -> prefs.setFocusApp(key, key !in state.focusApps)
                     AppAction.Hide -> prefs.hide(key)
                     AppAction.Info -> LauncherActions.appInfo(context, target.entry.app)
                     AppAction.Uninstall -> LauncherActions.uninstall(context, target.entry.app)
@@ -353,6 +399,11 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     if (showHomeMenu) {
         HomeMenuSheet(
             hasWidget = launcher.widgets.info(widgetId) != null,
+            focusActive = focusActive,
+            onFocus = {
+                showHomeMenu = false
+                showFocusSheet = true
+            },
             onDismiss = { showHomeMenu = false },
             onAddWidget = {
                 showHomeMenu = false
@@ -388,6 +439,39 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                 showWidgetMenu = false
                 launcher.widgets.remove()
             },
+        )
+    }
+
+    if (showFocusSheet) {
+        FocusSheet(
+            active = focusActive,
+            status = focusLabel(settings, now),
+            distractingCount = state.focusApps.size,
+            onStart = { duration ->
+                showFocusSheet = false
+                val until = if (duration == null) FOCUS_FOREVER else System.currentTimeMillis() + duration
+                prefs.updateSettings { it.copy(focusUntil = until) }
+                if (state.focusApps.isEmpty()) showFocusApps = true
+            },
+            onStop = {
+                showFocusSheet = false
+                prefs.updateSettings { focusTurnedOff(it, System.currentTimeMillis()) }
+            },
+            onChooseApps = {
+                showFocusSheet = false
+                showFocusApps = true
+            },
+            onDismiss = { showFocusSheet = false },
+        )
+    }
+
+    if (showFocusApps) {
+        FocusAppsSheet(
+            entries = entries,
+            selected = state.focusApps,
+            settings = settings,
+            onToggle = { entry, on -> prefs.setFocusApp(entry.key, on) },
+            onDismiss = { showFocusApps = false },
         )
     }
 
@@ -451,6 +535,24 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                 dialog = null
             },
             onNew = { dialog = DialogState.NewFolder(d.appKey) },
+            onDismiss = { dialog = null },
+        )
+        is DialogState.PickCategory -> CategoryPickerDialog(
+            entry = d.entry,
+            overridden = categoryNamed(state.categoryOverrides[d.entry.key]) != null,
+            automatic = d.entry.app.let { categorize(it.declaredCategory, it.isGame, it.packageName, it.label) },
+            onPick = { category ->
+                prefs.setCategory(d.entry.key, category?.name)
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+        is DialogState.FocusGate -> FocusGateDialog(
+            entry = d.entry,
+            onOpen = {
+                dialog = null
+                openApp(d.entry)
+            },
             onDismiss = { dialog = null },
         )
         null -> Unit

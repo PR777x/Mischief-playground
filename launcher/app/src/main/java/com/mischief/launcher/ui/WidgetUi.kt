@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -409,6 +410,8 @@ fun WidgetMenuSheet(
 @Composable
 fun HomeMenuSheet(
     hasWidget: Boolean,
+    focusActive: Boolean,
+    onFocus: () -> Unit,
     onDismiss: () -> Unit,
     onAddWidget: () -> Unit,
     onSettings: () -> Unit,
@@ -421,6 +424,7 @@ fun HomeMenuSheet(
     ) {
         Column(Modifier.padding(bottom = 16.dp)) {
             SheetRow(if (hasWidget) "Change widget" else "Add a widget", Icons.Default.Add, onAddWidget)
+            SheetRow(if (focusActive) "Focus mode: on" else "Focus mode", Icons.Default.Lock, onFocus)
             SheetRow("Wallpaper", Icons.Default.Star) {
                 onDismiss()
                 runCatching {

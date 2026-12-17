@@ -1,5 +1,14 @@
 package com.mischief.launcher.ui.settings
 
+import android.app.TimePickerDialog
+import android.text.format.DateFormat
+import com.mischief.launcher.data.DrawerView
+import com.mischief.launcher.data.FOCUS_FOREVER
+import com.mischief.launcher.data.focusDaysLabel
+import com.mischief.launcher.data.focusTurnedOff
+import com.mischief.launcher.data.isFocusActive
+import com.mischief.launcher.data.minutesLabel
+import com.mischief.launcher.ui.FocusAppsSheet
 import android.Manifest
 import androidx.compose.ui.platform.LocalDensity
 import com.mischief.launcher.data.Agenda
@@ -187,6 +196,9 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
     val weather by launcher.weather.weather.collectAsState()
+    var showFocusApps by remember { mutableStateOf(false) }
+    val focusActive = isFocusActive(s, System.currentTimeMillis())
+    val is24h = DateFormat.is24HourFormat(context)
 
     val entries = remember(apps, state.renames) { buildEntries(apps, emptySet(), state.renames) }
     val previewApps = remember(entries, state.home) {
@@ -419,6 +431,11 @@ fun SettingsScreen(onBack: () -> Unit) {
             // ---- Drawer
             item { SectionHeader("App drawer") }
             item { SwitchRow("Open the keyboard right away", "Swipe up and start typing", s.openKeyboardInDrawer) { v -> update { it.copy(openKeyboardInDrawer = v) } } }
+            item {
+                ChoiceRow("List apps", DrawerView.entries, s.drawerView, { if (it == DrawerView.AZ) "A\u2013Z" else "By category" }) { v ->
+                    update { it.copy(drawerView = v) }
+                }
+            }
             item { SwitchRow("Letter strip", "A to Z along the edge, to jump", s.showLetterStrip) { v -> update { it.copy(showLetterStrip = v) } } }
             item { SliderRow("Text size", s.textScale, 0.85f..1.3f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(textScale = v) } } }
 
@@ -430,6 +447,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "Most-used apps to add to home, and apps you never open",
                     s.showSuggestions,
                 ) { v -> update { it.copy(showSuggestions = v) } }
+            }
+            item {
+                SwitchRow(
+                    "Time of day",
+                    "The chips above the search bar favor what you usually open around now",
+                    s.timeAwareSuggestions,
+                ) { v -> update { it.copy(timeAwareSuggestions = v) } }
             }
             item {
                 ClickRow(
@@ -451,6 +475,47 @@ fun SettingsScreen(onBack: () -> Unit) {
                         prefs.resetSuggestions()
                     }
                 }
+            }
+
+            // ---- Focus mode
+            item { SectionHeader("Focus mode") }
+            item {
+                SwitchRow(
+                    "Focus now",
+                    if (focusActive) "On. Distracting apps are hidden." else "Hide distracting apps until you turn it off",
+                    focusActive,
+                ) { v ->
+                    val t = System.currentTimeMillis()
+                    update { if (v) it.copy(focusUntil = FOCUS_FOREVER) else focusTurnedOff(it, t) }
+                    if (v && state.focusApps.isEmpty()) showFocusApps = true
+                }
+            }
+            item {
+                val n = state.focusApps.size
+                ClickRow("Distracting apps", if (n == 0) "None yet. Pick the apps focus mode hides." else "$n app${if (n == 1) "" else "s"} hidden during focus") {
+                    showFocusApps = true
+                }
+            }
+            item {
+                SwitchRow(
+                    "On a schedule",
+                    if (s.focusScheduled) "${minutesLabel(s.focusStart, is24h)} \u2013 ${minutesLabel(s.focusEnd, is24h)}, ${focusDaysLabel(s.focusDays)}"
+                    else "Turn on by itself, e.g. during work hours",
+                    s.focusScheduled,
+                ) { v -> update { it.copy(focusScheduled = v, focusSkipUntil = 0L) } }
+            }
+            if (s.focusScheduled) {
+                item {
+                    ClickRow("Starts", minutesLabel(s.focusStart, is24h)) {
+                        TimePickerDialog(context, { _, h, m -> update { it.copy(focusStart = h * 60 + m) } }, s.focusStart / 60, s.focusStart % 60, is24h).show()
+                    }
+                }
+                item {
+                    ClickRow("Ends", minutesLabel(s.focusEnd, is24h) + if (s.focusEnd <= s.focusStart) " (next day)" else "") {
+                        TimePickerDialog(context, { _, h, m -> update { it.copy(focusEnd = h * 60 + m) } }, s.focusEnd / 60, s.focusEnd % 60, is24h).show()
+                    }
+                }
+                item { FocusDaysRow(s.focusDays) { v -> update { it.copy(focusDays = v) } } }
             }
 
             // ---- Notifications
@@ -553,6 +618,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                 scope.launch { launcher.weather.refresh(prefs.state.value.settings, force = true) }
             },
             onDismiss = { showPlaceDialog = false },
+        )
+    }
+    if (showFocusApps) {
+        FocusAppsSheet(
+            entries = remember(apps, state.renames) { buildEntries(apps, state.hidden, state.renames) },
+            selected = state.focusApps,
+            settings = s,
+            onToggle = { entry, on -> prefs.setFocusApp(entry.key, on) },
+            onDismiss = { showFocusApps = false },
         )
     }
     if (showWidgetPicker) {
@@ -726,6 +800,22 @@ private fun DefaultLauncherCard(onSetDefault: () -> Unit, onSystemSettings: () -
         }
     }
 
+}
+
+/** Seven day chips, Monday first. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FocusDaysRow(days: Int, onChange: (Int) -> Unit) {
+    val names = listOf("M", "T", "W", "T", "F", "S", "S")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("Days", color = Color.White, fontSize = 16.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+            names.forEachIndexed { i, name ->
+                val bit = 1 shl i
+                FilterChip(selected = days and bit != 0, onClick = { onChange(days xor bit) }, label = { Text(name) })
+            }
+        }
+    }
 }
 
 @Composable

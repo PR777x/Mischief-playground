@@ -73,6 +73,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mischief.launcher.data.AppCategory
+import com.mischief.launcher.data.DrawerView
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.notifications.AppNotification
 import com.mischief.launcher.util.LauncherActions
@@ -108,16 +110,26 @@ private sealed interface DrawerItem {
 
 private class DrawerModel(val items: List<DrawerItem>, val letterIndex: Map<String, Int>)
 
-/** A-Z with letter headers, then folders, then launcher items. */
-private fun browseModel(entries: List<AppEntry>, folders: List<HomeEntry.FolderEntry>): DrawerModel {
+/** A-Z with letter headers (or by category), then folders, then launcher items. */
+private fun browseModel(entries: List<AppEntry>, folders: List<HomeEntry.FolderEntry>, view: DrawerView): DrawerModel {
     val items = ArrayList<DrawerItem>()
     val index = LinkedHashMap<String, Int>()
-    val groups = entries.groupBy { sectionLetter(it.label) }
-    // groupBy keeps the alphabetical order; move the "#" group to the end.
-    for (letter in groups.keys.sortedBy { if (it == "#") 1 else 0 }) {
-        index[letter] = items.size
-        items += DrawerItem.Header(letter)
-        groups.getValue(letter).forEach { items += DrawerItem.App(it) }
+    if (view == DrawerView.CATEGORIES) {
+        // Categories in their set order, apps A-Z inside each. No letter strip.
+        val groups = entries.groupBy { it.category }
+        for (category in AppCategory.entries) {
+            val apps = groups[category] ?: continue
+            items += DrawerItem.Header(category.label)
+            apps.forEach { items += DrawerItem.App(it) }
+        }
+    } else {
+        val groups = entries.groupBy { sectionLetter(it.label) }
+        // groupBy keeps the alphabetical order; move the "#" group to the end.
+        for (letter in groups.keys.sortedBy { if (it == "#") 1 else 0 }) {
+            index[letter] = items.size
+            items += DrawerItem.Header(letter)
+            groups.getValue(letter).forEach { items += DrawerItem.App(it) }
+        }
     }
     if (folders.isNotEmpty()) {
         items += DrawerItem.Title("Folders")
@@ -152,6 +164,9 @@ fun DrawerScreen(
     usage: Map<String, Int>,
     insights: DrawerInsights?,
     insightActions: InsightActions,
+    /** Apps focus mode is hiding: left out of the list, still found by search. */
+    focusHidden: Set<String>,
+    onDrawerViewChange: (DrawerView) -> Unit,
     isActive: Boolean,
     searchFocusToken: Int,
     onAppClick: (AppEntry) -> Unit,
@@ -170,8 +185,9 @@ fun DrawerScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var activeLetter by remember { mutableStateOf<String?>(null) }
 
-    val model = remember(entries, folders, query, usage) {
-        if (query.isBlank()) browseModel(entries, folders) else searchModel(entries, folders, query, usage)
+    val model = remember(entries, folders, query, usage, focusHidden, settings.drawerView) {
+        if (query.isBlank()) browseModel(entries.filter { it.key !in focusHidden }, folders, settings.drawerView)
+        else searchModel(entries, folders, query, usage)
     }
 
     // Leaving the drawer: start fresh next time.
@@ -266,6 +282,9 @@ fun DrawerScreen(
                             item(key = "insight-unused") { UnusedAppsRow(insights, insightActions.onOpenUnused) }
                         }
                     }
+                    if (query.isBlank()) {
+                        item(key = "view-toggle") { DrawerViewToggle(settings.drawerView, onDrawerViewChange) }
+                    }
                     items(model.items, key = { it.id }, contentType = { it::class }) { item ->
                         when (item) {
                             is DrawerItem.Header -> SectionLabel(item.letter, Modifier.padding(start = 28.dp, top = 18.dp, bottom = 2.dp))
@@ -295,7 +314,8 @@ fun DrawerScreen(
                         onActiveLetterChange = { letter ->
                             activeLetter = letter
                             val index = letter?.let { model.letterIndex[it] }
-                            val offset = insights?.itemCount ?: 0
+                            // Insight cards and the A-Z / Categories switch sit above the list.
+                            val offset = (insights?.itemCount ?: 0) + 1
                             if (index != null) scope.launch { listState.scrollToItem(index + offset) }
                         },
                         modifier = Modifier.width(36.dp).fillMaxHeight().padding(vertical = 24.dp),
@@ -315,6 +335,26 @@ fun DrawerScreen(
             onSettings = onSettingsClick,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
+    }
+}
+
+/** "A–Z | Categories" above the app list. */
+@Composable
+private fun DrawerViewToggle(view: DrawerView, onChange: (DrawerView) -> Unit) {
+    Row(Modifier.padding(start = 22.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(DrawerView.AZ to "A\u2013Z", DrawerView.CATEGORIES to "Categories").forEach { (option, label) ->
+            val selected = option == view
+            Text(
+                label,
+                color = if (selected) Color.Black else Color.White.copy(alpha = 0.8f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .background(if (selected) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+                    .clickable { onChange(option) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
     }
 }
 

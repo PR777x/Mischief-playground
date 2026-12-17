@@ -17,7 +17,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
@@ -58,7 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-enum class AppAction { ToggleHome, MoveUp, MoveDown, Rename, AddToFolder, RemoveFromFolder, Hide, Info, Uninstall }
+enum class AppAction { ToggleHome, MoveUp, MoveDown, Rename, AddToFolder, RemoveFromFolder, Category, ToggleFocus, Hide, Info, Uninstall }
 
 enum class FolderAction { Open, ToggleHome, MoveUp, MoveDown, Rename, Delete }
 
@@ -72,6 +74,7 @@ fun AppActionsSheet(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     folderName: String?,
+    distracting: Boolean,
     onDismiss: () -> Unit,
     onAction: (AppAction) -> Unit,
 ) {
@@ -118,6 +121,11 @@ fun AppActionsSheet(
             } else {
                 SheetRow("Add to folder", Icons.Default.Add) { onAction(AppAction.AddToFolder) }
             }
+            SheetRow("Category: ${entry.category.label}", Icons.AutoMirrored.Filled.List) { onAction(AppAction.Category) }
+            SheetRow(
+                if (distracting) "Don't hide during focus" else "Hide during focus",
+                Icons.Default.Clear,
+            ) { onAction(AppAction.ToggleFocus) }
             SheetRow("Hide", Icons.Default.Lock) { onAction(AppAction.Hide) }
             SheetRow("App info", Icons.Default.Info) { onAction(AppAction.Info) }
             SheetRow("Uninstall", Icons.Default.Delete) { onAction(AppAction.Uninstall) }

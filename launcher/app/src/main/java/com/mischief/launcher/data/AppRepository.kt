@@ -108,6 +108,8 @@ class AppRepository(private val context: Context) {
                     isWorkProfile = user != me,
                     installTime = info.firstInstallTime,
                     isSystem = info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                    declaredCategory = info.applicationInfo.category,
+                    isGame = info.applicationInfo.isGameFlag(),
                 )
             }
         }
@@ -118,5 +120,9 @@ class AppRepository(private val context: Context) {
 
     private companion object {
         const val TAG = "AppRepository"
+
+        /** The old "is a game" flag, still set by many games that declare no category. */
+        @Suppress("DEPRECATION")
+        fun ApplicationInfo.isGameFlag(): Boolean = flags and ApplicationInfo.FLAG_IS_GAME != 0
     }
 }

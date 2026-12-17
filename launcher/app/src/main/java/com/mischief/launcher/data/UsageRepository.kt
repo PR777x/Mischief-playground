@@ -34,6 +34,8 @@ data class UsageSnapshot(
     /** Never suggested for uninstalling: launchers, keyboards, the default phone and SMS apps. */
     val protectedPackages: Set<String>,
     val takenAt: Long,
+    /** Opens over the recent window by hour of day (24 slots), for time-of-day suggestions. */
+    val hourlyOpens: Map<String, IntArray> = emptyMap(),
 )
 
 /**
@@ -126,6 +128,8 @@ class UsageRepository(private val context: Context) {
 
         // An "open" is the app coming to the front after something else was there.
         val opens = HashMap<String, Int>()
+        val hourly = HashMap<String, IntArray>()
+        val clock = java.util.Calendar.getInstance()
         val events = usm.queryEvents(recentStart, now)
         val event = UsageEvents.Event()
         var front: String? = null
@@ -134,6 +138,8 @@ class UsageRepository(private val context: Context) {
             if (event.eventType == FOREGROUND && event.packageName != front) {
                 front = event.packageName
                 opens.merge(event.packageName, 1, Int::plus)
+                clock.timeInMillis = event.timeStamp
+                hourly.getOrPut(event.packageName) { IntArray(24) }[clock.get(java.util.Calendar.HOUR_OF_DAY)]++
             }
         }
 
@@ -147,7 +153,7 @@ class UsageRepository(private val context: Context) {
                 lastUsed = lastUsed[pkg] ?: 0L,
             )
         }
-        return UsageSnapshot(recent, lastUsed, protectedPackages(), now)
+        return UsageSnapshot(recent, lastUsed, protectedPackages(), now, hourly)
     }
 
     private fun protectedPackages(): Set<String> = buildSet {

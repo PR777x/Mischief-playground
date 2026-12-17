@@ -95,6 +95,9 @@ fun HomeScreen(
     onSwipeDown: () -> Unit,
     onLongPressEmpty: () -> Unit,
     onWidgetLongPress: () -> Unit = {},
+    /** "Focus on · until 17:00" while focus mode is on, else null. */
+    focusStatus: String? = null,
+    onFocusClick: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
@@ -123,6 +126,13 @@ fun HomeScreen(
                             settings = settings,
                             onClick = { onPeekClick(peek) },
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp).align(settings.clockAlign.horizontal),
+                        )
+                    }
+                    if (focusStatus != null) {
+                        FocusPill(
+                            text = focusStatus,
+                            onClick = onFocusClick,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).align(settings.clockAlign.horizontal),
                         )
                     }
                     HomeWidget(

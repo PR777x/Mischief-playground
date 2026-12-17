@@ -26,6 +26,9 @@ data class AppInfo(
     override val installTime: Long,
     /** Part of the phone's system image: can't be fully uninstalled. */
     override val isSystem: Boolean = false,
+    /** ApplicationInfo.category, or -1 if the app doesn't say. */
+    val declaredCategory: Int = -1,
+    val isGame: Boolean = false,
 ) : AppFacts {
     val component: ComponentName get() = ComponentName(packageName, className)
 

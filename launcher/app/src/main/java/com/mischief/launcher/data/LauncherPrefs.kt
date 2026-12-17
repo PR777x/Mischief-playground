@@ -29,6 +29,16 @@ enum class HomeLayout { ARC, COLUMN, ROW }
 enum class HAnchor { LEFT, CENTER, RIGHT }
 enum class VAnchor { TOP, CENTER, BOTTOM }
 
+/** How the drawer lists apps when you're not searching. */
+enum class DrawerView { AZ, CATEGORIES }
+
+/** Days for the focus schedule, as bits: Monday is bit 0 ... Sunday bit 6. */
+const val WEEKDAYS = 0b0011111
+const val EVERY_DAY = 0b1111111
+
+/** [LauncherSettings.focusUntil] when focus mode stays on until turned off. */
+const val FOCUS_FOREVER = -1L
+
 /** Degrees in the weather line. AUTO follows the phone's region. */
 enum class TempUnit { AUTO, CELSIUS, FAHRENHEIT }
 
@@ -86,6 +96,19 @@ data class LauncherSettings(
     val showScreenTime: Boolean = false,
     /** Height of the home-screen widget in dp; 0 uses the widget's own size. */
     val widgetHeight: Float = 0f,
+    val drawerView: DrawerView = DrawerView.AZ,
+    /** Suggestion chips favor what you usually open at this time of day. */
+    val timeAwareSuggestions: Boolean = true,
+    // Focus mode: distracting apps (in [LauncherState.focusApps]) step out of the way.
+    /** On by hand: 0 off, [FOCUS_FOREVER] until turned off, else until that time. */
+    val focusUntil: Long = 0L,
+    /** On by itself between [focusStart] and [focusEnd] (minutes after midnight) on [focusDays]. */
+    val focusScheduled: Boolean = false,
+    val focusStart: Int = 9 * 60,
+    val focusEnd: Int = 17 * 60,
+    val focusDays: Int = WEEKDAYS,
+    /** Turned off by hand during a scheduled stretch: stays off until then. */
+    val focusSkipUntil: Long = 0L,
     // @@settings-end
 )
 
@@ -104,6 +127,12 @@ data class LauncherState(
     val dismissedSuggestions: Set<String> = emptySet(),
     /** App keys the user chose to keep, so they're left out of "Unused apps". */
     val keptApps: Set<String> = emptySet(),
+    /** Hour of day (0-23) of each launch in [launches], same order. */
+    val launchHours: List<Int> = emptyList(),
+    /** App key to [AppCategory] name, where the user picked a category by hand. */
+    val categoryOverrides: Map<String, String> = emptyMap(),
+    /** App keys that focus mode hides. */
+    val focusApps: Set<String> = emptySet(),
 ) {
     /** Launch count per app over the recent history. */
     val usage: Map<String, Int> by lazy { launches.groupingBy { it }.eachCount() }
@@ -126,8 +155,22 @@ class LauncherPrefs(context: Context) {
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) =
         update { it.copy(settings = transform(it.settings)) }
 
-    fun recordLaunch(key: String) = update { s ->
-        s.copy(launches = (listOf(key) + s.launches).take(LAUNCH_HISTORY))
+    fun recordLaunch(key: String, hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) = update { s ->
+        // Older saves have no hours: pad so both lists stay in step.
+        val hours = s.launchHours + List((s.launches.size - s.launchHours.size).coerceAtLeast(0)) { -1 }
+        s.copy(
+            launches = (listOf(key) + s.launches).take(LAUNCH_HISTORY),
+            launchHours = (listOf(hour) + hours).take(LAUNCH_HISTORY),
+        )
+    }
+
+    /** A null category goes back to the automatic one. */
+    fun setCategory(key: String, category: String?) = update { s ->
+        s.copy(categoryOverrides = if (category == null) s.categoryOverrides - key else s.categoryOverrides + (key to category))
+    }
+
+    fun setFocusApp(key: String, distracting: Boolean) = update { s ->
+        s.copy(focusApps = if (distracting) s.focusApps + key else s.focusApps - key)
     }
 
     fun toggleHome(key: String) = update { s ->
@@ -243,6 +286,9 @@ class LauncherPrefs(context: Context) {
             put("seeded", s.seeded)
             put("dismissedSuggestions", JSONArray(s.dismissedSuggestions.toList()))
             put("keptApps", JSONArray(s.keptApps.toList()))
+            put("launchHours", JSONArray(s.launchHours))
+            put("categoryOverrides", JSONObject().apply { s.categoryOverrides.forEach { (k, v) -> put(k, v) } })
+            put("focusApps", JSONArray(s.focusApps.toList()))
             put("settings", encodeSettings(s.settings))
         }.toString()
 
@@ -275,6 +321,14 @@ class LauncherPrefs(context: Context) {
             put("textScale", st.textScale.toDouble())
             put("showSuggestions", st.showSuggestions)
             put("usagePromptDismissed", st.usagePromptDismissed)
+            put("focusSkipUntil", st.focusSkipUntil)
+            put("focusDays", st.focusDays)
+            put("focusEnd", st.focusEnd)
+            put("focusStart", st.focusStart)
+            put("focusScheduled", st.focusScheduled)
+            put("focusUntil", st.focusUntil)
+            put("timeAwareSuggestions", st.timeAwareSuggestions)
+            put("drawerView", st.drawerView.name)
             put("widgetHeight", st.widgetHeight.toDouble())
             put("showScreenTime", st.showScreenTime)
             put("showNextEvent", st.showNextEvent)
@@ -320,6 +374,14 @@ class LauncherPrefs(context: Context) {
                 textScale = float("textScale", d.textScale),
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
+                focusSkipUntil = o.optLong("focusSkipUntil", d.focusSkipUntil),
+                focusDays = o.optInt("focusDays", d.focusDays),
+                focusEnd = o.optInt("focusEnd", d.focusEnd),
+                focusStart = o.optInt("focusStart", d.focusStart),
+                focusScheduled = bool("focusScheduled", d.focusScheduled),
+                focusUntil = o.optLong("focusUntil", d.focusUntil),
+                timeAwareSuggestions = bool("timeAwareSuggestions", d.timeAwareSuggestions),
+                drawerView = enumOr(o.optString("drawerView"), d.drawerView),
                 widgetHeight = float("widgetHeight", d.widgetHeight),
                 showScreenTime = bool("showScreenTime", d.showScreenTime),
                 showNextEvent = bool("showNextEvent", d.showNextEvent),
@@ -347,6 +409,11 @@ class LauncherPrefs(context: Context) {
                 seeded = o.optBoolean("seeded", false),
                 dismissedSuggestions = o.optJSONArray("dismissedSuggestions").strings().toSet(),
                 keptApps = o.optJSONArray("keptApps").strings().toSet(),
+                launchHours = o.optJSONArray("launchHours").let { a -> if (a == null) emptyList() else List(a.length()) { a.optInt(it, -1) } },
+                categoryOverrides = buildMap<String, String> {
+                    o.optJSONObject("categoryOverrides")?.let { c -> c.keys().forEach { k -> put(k, c.optString(k)) } }
+                },
+                focusApps = o.optJSONArray("focusApps").strings().toSet(),
                 settings = decodeSettings(o.optJSONObject("settings") ?: JSONObject()),
             )
         }
