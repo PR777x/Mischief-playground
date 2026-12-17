@@ -56,11 +56,10 @@ import com.mischief.launcher.data.NO_COORDINATE
 import com.mischief.launcher.data.TempUnit
 import com.mischief.launcher.data.useFahrenheit
 import com.mischief.launcher.data.weatherDescription
-import com.mischief.launcher.ui.MAX_WIDGET_HEIGHT
-import com.mischief.launcher.ui.MIN_WIDGET_HEIGHT
 import com.mischief.launcher.ui.WidgetPickerSheet
 import com.mischief.launcher.ui.rememberWidgetAdder
-import com.mischief.launcher.ui.widgetHeightDp
+import com.mischief.launcher.ui.WidgetSizeControls
+import com.mischief.launcher.data.resetWidgetFrame
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -644,10 +643,25 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             if (widgetInfo != null) {
                 item {
-                    val density = LocalDensity.current.density
-                    SliderRow("Widget height", widgetHeightDp(s, widgetInfo, density), MIN_WIDGET_HEIGHT..MAX_WIDGET_HEIGHT, { "${it.toInt()} dp" }) { v ->
-                        update { it.copy(widgetHeight = v) }
+                    Column(Modifier.findable("Widget size")) {
+                        Label("Widget size & position")
+                        WidgetSizeControls(
+                            settings = s,
+                            info = widgetInfo,
+                            density = LocalDensity.current.density,
+                            fullWidth = LocalConfiguration.current.screenWidthDp.toFloat() - 32f,
+                            onUpdate = update,
+                        )
+                        Text(
+                            "To drag it into place, long-press the widget on the home screen and pick \u201cMove & resize\u201d.",
+                            color = Subtle,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        )
                     }
+                }
+                if (s.widgetHeight > 0f || s.widgetWidth > 0f || s.widgetOffsetX != 0f || s.widgetOffsetY != 0f || s.widgetAlign != ClockAlign.CENTER) {
+                    item { ClickRow("Reset widget size & position", "Its own height, full width, centered") { update { it.resetWidgetFrame() } } }
                 }
                 item { ClickRow("Remove widget", null) { launcher.widgets.remove() } }
             }
@@ -2112,7 +2126,8 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Double-tap to lock", SettingsPage.HOME, "screen off"),
     SettingEntry("Open Accessibility settings", SettingsPage.HOME, ""),
     SettingEntry("Widget", SettingsPage.HOME, ""),
-    SettingEntry("Widget height", SettingsPage.HOME, ""),
+    SettingEntry("Widget size", SettingsPage.HOME, "widget height width position move resize left right center up down"),
+    SettingEntry("Reset widget size & position", SettingsPage.HOME, "widget"),
     SettingEntry("Remove widget", SettingsPage.HOME, ""),
     SettingEntry("Clock", SettingsPage.CLOCK, ""),
     SettingEntry("Placement", SettingsPage.CLOCK, "clock position top middle bottom arc"),

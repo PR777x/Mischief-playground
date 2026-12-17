@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.data.withWidgetFrame
 import com.mischief.launcher.data.FOCUS_FOREVER
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.data.Folder
@@ -171,6 +172,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     var showHomeMenu by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
     var showWidgetMenu by remember { mutableStateOf(false) }
+    /** "Move & resize": the widget shows handles until Done or Back. */
+    var editingWidget by remember { mutableStateOf(false) }
     var showFocusSheet by remember { mutableStateOf(false) }
     var showFocusApps by remember { mutableStateOf(false) }
     var showArrange by remember { mutableStateOf(false) }
@@ -220,8 +223,11 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         launcher.weather.refresh(settings)
     }
     LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 1) usageRepo.refresh() }
+    LaunchedEffect(pagerState.currentPage, widgetId) {
+        if (pagerState.currentPage != 0 || launcher.widgets.info(widgetId) == null) editingWidget = false
+    }
     BackHandler {
-        if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
+        if (editingWidget) editingWidget = false else if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
     }
 
     val openApp: (AppEntry) -> Unit = {
@@ -292,6 +298,9 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onSwipeUp = { scope.launch { pagerState.animateScrollToPage(1) } },
                     onLongPressEmpty = { showHomeMenu = true },
                     onWidgetLongPress = { showWidgetMenu = true },
+                    widgetEditing = editingWidget,
+                    onWidgetEdited = { frame, full -> prefs.updateSettings { it.withWidgetFrame(frame, full) } },
+                    onWidgetEditDone = { editingWidget = false },
                     onDoubleTapEmpty = if (settings.doubleTapToLock) ({
                         if (!LockService.lock()) {
                             Toast.makeText(context, "Turn on \u201cdouble-tap to lock\u201d in Accessibility settings", Toast.LENGTH_LONG).show()
@@ -461,7 +470,11 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         WidgetMenuSheet(
             settings = settings,
             onDismiss = { showWidgetMenu = false },
-            onHeight = { h -> prefs.updateSettings { it.copy(widgetHeight = h) } },
+            onUpdate = { prefs.updateSettings(it) },
+            onMoveResize = {
+                showWidgetMenu = false
+                editingWidget = true
+            },
             onChange = {
                 showWidgetMenu = false
                 showWidgetPicker = true

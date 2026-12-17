@@ -17,6 +17,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.input.pointer.pointerInput
+import com.mischief.launcher.data.ClockAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,12 +48,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -67,6 +81,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +90,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
 import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.data.MAX_WIDGET_HEIGHT
+import com.mischief.launcher.data.MIN_WIDGET_HEIGHT
+import com.mischief.launcher.data.MIN_WIDGET_WIDTH
+import com.mischief.launcher.data.WidgetFrame
+import com.mischief.launcher.data.clampWidgetFrame
+import com.mischief.launcher.data.resetWidgetFrame
+import com.mischief.launcher.data.widgetBaseLeft
 import com.mischief.launcher.launcherApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withPermit
@@ -82,17 +104,26 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-const val MIN_WIDGET_HEIGHT = 64f
-const val MAX_WIDGET_HEIGHT = 400f
-
 /** The height the widget gets: the user's choice, or what the widget asks for. */
 fun widgetHeightDp(settings: LauncherSettings, info: AppWidgetProviderInfo, density: Float): Float =
     if (settings.widgetHeight > 0f) settings.widgetHeight
     else (info.minHeight / density).coerceIn(MIN_WIDGET_HEIGHT, 260f).coerceAtLeast(96f)
 
-/** The widget on the home screen, if there is one. Long-press it for its menu. */
+/**
+ * The widget on the home screen, if there is one. Long-press it for its menu. With [editing]
+ * on, it can be dragged to move and resized from its corner; [onEdited] gets the new frame
+ * and the full width it was measured against when a drag ends and [onEditDone] when "Done" is tapped.
+ */
 @Composable
-fun HomeWidget(settings: LauncherSettings, onLongPress: () -> Unit, modifier: Modifier = Modifier, preview: Boolean = false) {
+fun HomeWidget(
+    settings: LauncherSettings,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false,
+    editing: Boolean = false,
+    onEdited: (WidgetFrame, Float) -> Unit = { _, _ -> },
+    onEditDone: () -> Unit = {},
+) {
     val context = LocalContext.current
     val slot = context.launcherApp.widgets
     val id by slot.widgetId.collectAsState()
@@ -100,26 +131,143 @@ fun HomeWidget(settings: LauncherSettings, onLongPress: () -> Unit, modifier: Mo
     val density = LocalDensity.current.density
     val currentLongPress by rememberUpdatedState(onLongPress)
     val heightDp = widgetHeightDp(settings, info, density)
-    if (preview) {
-        // A stand-in the same size: a second live copy of the widget would fight the real one.
-        Box(modifier.fillMaxWidth().height(heightDp.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)))
-        return
-    }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val widthDp = maxWidth.value
-        key(id) {
-            AndroidView(
-                factory = { ctx ->
-                    LongPressFrame(ctx).apply {
-                        this.onLongPress = { currentLongPress() }
-                        addView(slot.host.createView(ctx, id, info))
+        val full = maxWidth.value
+        val saved = WidgetFrame(
+            width = if (settings.widgetWidth > 0f) settings.widgetWidth else full,
+            height = heightDp,
+            x = settings.widgetOffsetX,
+            y = settings.widgetOffsetY,
+        )
+        // While a finger is on it, the frame lives here; it's saved when the drag ends.
+        var live by remember { mutableStateOf<WidgetFrame?>(null) }
+        val frame = clampWidgetFrame(live ?: saved, settings.widgetAlign, full)
+        val left = widgetBaseLeft(settings.widgetAlign, full, frame.width) + frame.x
+        Box(
+            Modifier
+                .offset(left.dp, frame.y.dp)
+                .size(frame.width.dp, frame.height.dp),
+        ) {
+            if (preview) {
+                // A stand-in the same size: a second live copy of the widget would fight the real one.
+                Box(Modifier.matchParentSize().background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)))
+            } else {
+                val widthDp = frame.width
+                val h = frame.height
+                key(id) {
+                    AndroidView(
+                        factory = { ctx ->
+                            LongPressFrame(ctx).apply {
+                                this.onLongPress = { currentLongPress() }
+                                addView(slot.host.createView(ctx, id, info))
+                            }
+                        },
+                        update = { f -> (f.getChildAt(0) as? AppWidgetHostView)?.setSize(widthDp, h) },
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            }
+            if (editing && !preview) {
+                val frameNow by rememberUpdatedState(frame)
+                val align by rememberUpdatedState(settings.widgetAlign)
+                val commit by rememberUpdatedState(onEdited)
+                WidgetEditOverlay(
+                    onMove = { dx, dy ->
+                        val f = live ?: frameNow
+                        live = clampWidgetFrame(f.copy(x = f.x + dx, y = f.y + dy), align, full)
+                    },
+                    onResize = { dw, dh ->
+                        val f = live ?: frameNow
+                        val grown = clampWidgetFrame(f.copy(width = f.width + dw, height = f.height + dh), align, full)
+                        // Keep the left edge still, so the corner follows the finger.
+                        val shift = widgetBaseLeft(align, full, f.width) - widgetBaseLeft(align, full, grown.width)
+                        live = clampWidgetFrame(grown.copy(x = f.x + shift), align, full)
+                    },
+                    onRelease = {
+                        live?.let { commit(it, full) }
+                        live = null
+                    },
+                    onDone = onEditDone,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reports every pixel a finger moves, in px, once it has moved far enough to be a drag. Unlike
+ * detectDragGestures it doesn't drop the first few pixels (the touch slop), so the widget stays
+ * under the finger instead of trailing it.
+ */
+private suspend fun PointerInputScope.followFinger(onEnd: () -> Unit, onDrag: (Float, Float) -> Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var total = Offset.Zero
+        var dragging = false
+        try {
+            while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull() ?: break
+                if (!change.pressed) break
+                val delta = change.positionChange()
+                if (dragging) {
+                    onDrag(delta.x, delta.y)
+                    change.consume()
+                } else {
+                    total += delta
+                    if (total.getDistance() > viewConfiguration.touchSlop) {
+                        dragging = true
+                        onDrag(total.x, total.y)
+                        change.consume()
                     }
-                },
-                update = { frame -> (frame.getChildAt(0) as? AppWidgetHostView)?.setSize(widthDp, heightDp) },
-                modifier = Modifier.fillMaxWidth().height(heightDp.dp),
+                }
+            }
+        } finally {
+            if (dragging) onEnd()
+        }
+    }
+}
+
+/** The outline, the corner handle and "Done" shown while moving or resizing the widget. */
+@Composable
+private fun BoxScope.WidgetEditOverlay(
+    onMove: (Float, Float) -> Unit,
+    onResize: (Float, Float) -> Unit,
+    onRelease: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current.density
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(Color.Black.copy(alpha = 0.35f), shape)
+            .border(2.dp, accent, shape)
+            .pointerInput(Unit) { followFinger(onRelease) { dx, dy -> onMove(dx / density, dy / density) } },
+    ) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Drag to move \u00b7 corner to resize", color = Color.White, fontSize = 13.sp)
+            Text(
+                "Done",
+                color = Color.Black,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accent)
+                    .clickable(onClick = onDone)
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
             )
         }
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .size(36.dp)
+                .padding(4.dp)
+                .background(accent, CircleShape)
+                .pointerInput(Unit) { followFinger(onRelease) { dx, dy -> onResize(dx / density, dy / density) } },
+        )
     }
 }
 
@@ -399,16 +547,15 @@ private fun widgetCells(info: AppWidgetProviderInfo, density: Float): String {
 fun WidgetMenuSheet(
     settings: LauncherSettings,
     onDismiss: () -> Unit,
-    onHeight: (Float) -> Unit,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onMoveResize: () -> Unit,
     onChange: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val context = LocalContext.current
     val info = remember { context.launcherApp.widgets.info() }
     val density = LocalDensity.current.density
-    var height by remember {
-        mutableFloatStateOf(info?.let { widgetHeightDp(settings, it, density) } ?: settings.widgetHeight.coerceAtLeast(120f))
-    }
+    val screenWidth = LocalConfiguration.current.screenWidthDp.toFloat() - 32f
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -421,25 +568,80 @@ fun WidgetMenuSheet(
                 color = Color.White,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+            SheetRow("Move & resize on the home screen", Icons.Default.Edit, onMoveResize)
+            WidgetSizeControls(settings, info, density, screenWidth, onUpdate)
+            if (settings.widgetHeight > 0f || settings.widgetWidth > 0f || settings.widgetOffsetX != 0f ||
+                settings.widgetOffsetY != 0f || settings.widgetAlign != ClockAlign.CENTER
             ) {
-                Text("Height", color = Color.White, fontSize = 16.sp)
-                Text("${height.roundToInt()} dp", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
-            }
-            Slider(
-                value = height,
-                onValueChange = { height = it },
-                onValueChangeFinished = { onHeight(height) },
-                valueRange = MIN_WIDGET_HEIGHT..MAX_WIDGET_HEIGHT,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
-            if (settings.widgetHeight > 0f) {
-                SheetRow("Use the widget's own height", Icons.Default.Refresh) { onHeight(0f) }
+                SheetRow("Reset size & position", Icons.Default.Refresh) { onUpdate { it.resetWidgetFrame() } }
             }
             SheetRow("Change widget", Icons.Default.Star, onChange)
             SheetRow("Remove widget", Icons.Default.Delete, onRemove)
+        }
+    }
+}
+
+/** Width, height and side sliders, shared by the widget menu and Settings. */
+@Composable
+fun WidgetSizeControls(
+    settings: LauncherSettings,
+    info: AppWidgetProviderInfo?,
+    density: Float,
+    fullWidth: Float,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    var width by remember(settings.widgetWidth, fullWidth) {
+        mutableFloatStateOf(if (settings.widgetWidth > 0f) settings.widgetWidth.coerceAtMost(fullWidth) else fullWidth)
+    }
+    var height by remember(settings.widgetHeight) {
+        mutableFloatStateOf(info?.let { widgetHeightDp(settings, it, density) } ?: settings.widgetHeight.coerceAtLeast(120f))
+    }
+    var shift by remember(settings.widgetOffsetY) { mutableFloatStateOf(settings.widgetOffsetY) }
+    val subtle = Color.White.copy(alpha = 0.6f)
+    @Composable
+    fun Header(title: String, value: String) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(title, color = Color.White, fontSize = 16.sp)
+            Text(value, color = subtle, fontSize = 14.sp)
+        }
+    }
+    Header("Width", if (width >= fullWidth - 0.5f) "Full" else "${width.roundToInt()} dp")
+    Slider(
+        value = width,
+        onValueChange = { width = it },
+        onValueChangeFinished = { val w = width; onUpdate { it.copy(widgetWidth = if (w >= fullWidth - 0.5f) 0f else w) } },
+        valueRange = minOf(MIN_WIDGET_WIDTH, fullWidth)..fullWidth,
+        modifier = Modifier.padding(horizontal = 20.dp),
+    )
+    Header("Height", "${height.roundToInt()} dp")
+    Slider(
+        value = height,
+        onValueChange = { height = it },
+        onValueChangeFinished = { val h = height; onUpdate { it.copy(widgetHeight = h) } },
+        valueRange = MIN_WIDGET_HEIGHT..MAX_WIDGET_HEIGHT,
+        modifier = Modifier.padding(horizontal = 20.dp),
+    )
+    Header("Up / down", when {
+        shift.roundToInt() == 0 -> "In its place"
+        shift < 0 -> "${(-shift).roundToInt()} dp up"
+        else -> "${shift.roundToInt()} dp down"
+    })
+    Slider(
+        value = shift,
+        onValueChange = { shift = it },
+        onValueChangeFinished = { val y = shift; onUpdate { it.copy(widgetOffsetY = y) } },
+        valueRange = -400f..400f,
+        modifier = Modifier.padding(horizontal = 20.dp),
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ClockAlign.entries.forEach { a ->
+            FilterChip(
+                selected = settings.widgetAlign == a,
+                // Picking a side starts it flush there: an old left/right nudge would fight it.
+                onClick = { onUpdate { it.copy(widgetAlign = a, widgetOffsetX = 0f) } },
+                label = { Text(when (a) { ClockAlign.START -> "Left"; ClockAlign.CENTER -> "Center"; ClockAlign.END -> "Right" }) },
+                colors = FilterChipDefaults.filterChipColors(labelColor = Color.White.copy(alpha = 0.85f)),
+            )
         }
     }
 }

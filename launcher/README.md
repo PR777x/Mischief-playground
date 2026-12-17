@@ -81,8 +81,11 @@ real apps' icons.*
   uses a city you type, or your phone's rough location. °F or °C.
 - **A summary line** under the clock (optional): what's next on your calendar today
   ("Standup at 10:30") and your screen time so far.
-- **One widget** under the clock (your fitness widget, say). Long-press it to change its
-  height, swap it or remove it.
+- **One widget** under the clock (your fitness widget, say). Long-press it to set its width,
+  height, side (left, center, right) and how far up or down it sits, swap it or remove it.
+  **Move & resize** puts handles on it right on the home screen: drag it anywhere, pull the
+  corner to size it, tap Done (or Back). Its original spot stays reserved, so moving it never
+  shuffles your apps. **Reset size & position** puts it back.
 - The newest notification shows as a small pill under the clock. Tap it to open it.
   Apps with notifications get a dot (both optional, need notification access).
 - Swipe up: app drawer. Swipe down: notification shade. Long-press empty space: a small
@@ -215,7 +218,8 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
 - **Home layout**: arc, column or row, and where it goes. Tap a spot on the little phone
   (any of 9 for a column or row, a corner for the arc). Arc size and arc line, search
   button, swipe down for notifications, arrange home, double-tap to lock.
-- **Widget**: add, change, resize or remove the home-screen widget.
+- **Widget**: add, change or remove the home-screen widget, and set its width, height,
+  side and position.
 - **App drawer**: A–Z or by category, keyboard on open, letter strip and its letter size,
   and text size. **App drawer colors** (on Theme & colors): keep the main theme or give
   the drawer its own accent, background color and strength. Sliding along the letter strip swells the letters under
@@ -339,6 +343,7 @@ app/src/main/java/com/mischief/launcher/
     WeatherRepository.kt       Open-Meteo weather and city search, cached
     DailySummary.kt            next calendar event and screen time (unit tested)
     WidgetSlot.kt              the home-screen widget: host, binding, setup
+    WidgetFrame.kt             the widget's size and position, kept on screen
     Categories.kt              drawer categories (unit tested)
     Focus.kt                   focus mode rules and schedule (unit tested)
     IconFit.kt                 icon sizes that fit a row or column (unit tested)

@@ -186,6 +186,13 @@ data class LauncherSettings(
     val showScreenTime: Boolean = false,
     /** Height of the home-screen widget in dp; 0 uses the widget's own size. */
     val widgetHeight: Float = 0f,
+    /** Width of the home-screen widget in dp; 0 fills the screen's width. */
+    val widgetWidth: Float = 0f,
+    /** Which side a narrower widget sits on before any nudge. */
+    val widgetAlign: ClockAlign = ClockAlign.CENTER,
+    /** How far the widget is moved from its place, in dp (right and down are positive). */
+    val widgetOffsetX: Float = 0f,
+    val widgetOffsetY: Float = 0f,
     val drawerView: DrawerView = DrawerView.AZ,
     /** Suggestion chips favor what you usually open at this time of day. */
     val timeAwareSuggestions: Boolean = true,
@@ -513,6 +520,10 @@ class LauncherPrefs(context: Context) {
             put("timeAwareSuggestions", st.timeAwareSuggestions)
             put("drawerView", st.drawerView.name)
             put("widgetHeight", st.widgetHeight.toDouble())
+            put("widgetWidth", st.widgetWidth.toDouble())
+            put("widgetAlign", st.widgetAlign.name)
+            put("widgetOffsetX", st.widgetOffsetX.toDouble())
+            put("widgetOffsetY", st.widgetOffsetY.toDouble())
             put("showScreenTime", st.showScreenTime)
             put("showNextEvent", st.showNextEvent)
             put("weatherLon", st.weatherLon.toDouble())
@@ -600,6 +611,10 @@ class LauncherPrefs(context: Context) {
                 timeAwareSuggestions = bool("timeAwareSuggestions", d.timeAwareSuggestions),
                 drawerView = enumOr(o.optString("drawerView"), d.drawerView),
                 widgetHeight = float("widgetHeight", d.widgetHeight),
+                widgetWidth = float("widgetWidth", d.widgetWidth).coerceIn(0f, 2000f),
+                widgetAlign = enumOr(o.optString("widgetAlign"), d.widgetAlign),
+                widgetOffsetX = float("widgetOffsetX", d.widgetOffsetX).coerceIn(-2000f, 2000f),
+                widgetOffsetY = float("widgetOffsetY", d.widgetOffsetY).coerceIn(-2000f, 2000f),
                 showScreenTime = bool("showScreenTime", d.showScreenTime),
                 showNextEvent = bool("showNextEvent", d.showNextEvent),
                 weatherLon = float("weatherLon", d.weatherLon),

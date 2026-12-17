@@ -72,6 +72,7 @@ import com.mischief.launcher.data.IconFit
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlin.math.min
 import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.data.WidgetFrame
 import com.mischief.launcher.data.VAnchor
 import com.mischief.launcher.data.Agenda
 import com.mischief.launcher.data.durationLabel
@@ -109,6 +110,11 @@ fun HomeScreen(
     /** Double-tap on empty space, or null to leave double-taps alone (single taps stay instant). */
     onDoubleTapEmpty: (() -> Unit)? = null,
     onWidgetLongPress: () -> Unit = {},
+    /** "Move & resize" is on: the widget can be dragged and sized. */
+    widgetEditing: Boolean = false,
+    /** A move or resize finished: the new frame and the full width it was measured against. */
+    onWidgetEdited: (WidgetFrame, Float) -> Unit = { _, _ -> },
+    onWidgetEditDone: () -> Unit = {},
     /** "Focus on · until 17:00" while focus mode is on, else null. */
     focusStatus: String? = null,
     onFocusClick: () -> Unit = {},
@@ -180,6 +186,9 @@ fun HomeScreen(
                         onLongPress = onWidgetLongPress,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         preview = preview,
+                        editing = widgetEditing,
+                        onEdited = onWidgetEdited,
+                        onEditDone = onWidgetEditDone,
                     )
                     if (entries.isEmpty()) {
                         Text(
