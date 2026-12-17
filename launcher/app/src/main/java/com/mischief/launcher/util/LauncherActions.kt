@@ -192,9 +192,34 @@ object LauncherActions {
     }
 
     /** Next alarm's time in millis, if one is set within the next day. */
-    fun nextAlarmWithinADay(context: Context): Long? {
-        val time = context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime ?: return null
-        return time.takeIf { it - System.currentTimeMillis() in 0..24 * 60 * 60 * 1000L }
+    /** The phone's next alarm, and the app that set it when that isn't the clock app. */
+    data class NextAlarm(val time: Long, val setBy: String?)
+
+    /**
+     * The next alarm within a day. Android reports whichever app scheduled the soonest
+     * "alarm clock" (reminders, calendars and bedtime apps can too), so [NextAlarm.setBy]
+     * names that app unless it's a clock app.
+     */
+    fun nextAlarmWithinADay(context: Context): NextAlarm? {
+        val info = context.getSystemService(AlarmManager::class.java)?.nextAlarmClock ?: return null
+        val time = info.triggerTime
+        if (time - System.currentTimeMillis() !in 0..24 * 60 * 60 * 1000L) return null
+        val pkg = info.showIntent?.creatorPackage
+        val setBy = pkg?.takeUnless { isClockApp(context, it) }?.let { p ->
+            runCatching {
+                val pm = context.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString()
+            }.getOrNull()
+        }
+        return NextAlarm(time, setBy)
+    }
+
+    private fun isClockApp(context: Context, pkg: String): Boolean {
+        if (pkg.contains("clock", ignoreCase = true) || pkg.contains("alarm", ignoreCase = true)) return true
+        return runCatching {
+            context.packageManager.queryIntentActivities(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)
+                .any { it.activityInfo.packageName == pkg }
+        }.getOrDefault(false)
     }
 
     fun start(context: Context, intent: Intent, quiet: Boolean = false): Boolean = try {

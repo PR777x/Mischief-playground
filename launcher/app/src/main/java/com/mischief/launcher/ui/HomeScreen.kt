@@ -415,7 +415,7 @@ fun ClockHeader(
             }
             if (settings.showAlarm) {
                 LauncherActions.nextAlarmWithinADay(context)?.let {
-                    add("\u23F0 " + SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", locale).format(Date(it)))
+                    add(alarmLabel(it.time, now, is24h, it.setBy, locale))
                 }
             }
         }.joinToString("  \u00b7  ")
@@ -490,6 +490,21 @@ fun ClockHeader(
             }
         }
     }
+}
+
+/**
+ * "⏰ 6:30 AM", with the weekday when it isn't today ("⏰ Fri 6:30 AM") and the app that set
+ * it when that isn't the clock ("⏰ 11:50 AM · Reminder"), so it's never a mystery time.
+ */
+internal fun alarmLabel(time: Long, now: Long, is24h: Boolean, setBy: String?, locale: Locale): String {
+    val day = java.util.Calendar.getInstance()
+    day.timeInMillis = now
+    val today = day.get(java.util.Calendar.DAY_OF_YEAR) to day.get(java.util.Calendar.YEAR)
+    day.timeInMillis = time
+    val sameDay = (day.get(java.util.Calendar.DAY_OF_YEAR) to day.get(java.util.Calendar.YEAR)) == today
+    val pattern = (if (sameDay) "" else "EEE ") + if (is24h) "HH:mm" else "h:mm a"
+    val clock = SimpleDateFormat(pattern, locale).format(Date(time))
+    return "\u23F0 " + clock + (setBy?.let { " \u00b7 $it" } ?: "")
 }
 
 @Composable

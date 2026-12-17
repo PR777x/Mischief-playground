@@ -103,4 +103,22 @@ class PlacementTest {
         assertTrue(tag.includes("z", AppCategory.GAMES))
         assertFalse(tag.includes("z", AppCategory.MUSIC))
     }
+
+    @Test
+    fun alarmsSayWhenAndWho() {
+        val tz = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        try {
+            val now = 1_766_000_000_000L - 1_766_000_000_000L % 86_400_000L + 19 * 3_600_000L // 19:00
+            val laterToday = now + 2 * 3_600_000L + 30 * 60_000L // 21:30
+            val tomorrow = now + 16 * 3_600_000L + 50 * 60_000L // 11:50 next day
+            assertEquals("\u23F0 9:30 PM", alarmLabel(laterToday, now, false, null, java.util.Locale.US))
+            val label = alarmLabel(tomorrow, now, false, "Reminder", java.util.Locale.US)
+            assertTrue(label, label.endsWith("11:50 AM \u00b7 Reminder"))
+            assertFalse(label.startsWith("\u23F0 11"))
+            assertTrue(alarmLabel(tomorrow, now, true, null, java.util.Locale.US).endsWith(" 11:50"))
+        } finally {
+            java.util.TimeZone.setDefault(tz)
+        }
+    }
 }

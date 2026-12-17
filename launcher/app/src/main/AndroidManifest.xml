@@ -24,6 +24,10 @@
 
     <!-- Android 11+ package visibility: which other apps the launcher may see. -->
     <queries>
+        <!-- Clock apps, so the next-alarm readout can tell their alarms from other apps'. -->
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
         <!-- Apps' home-screen widgets, for the widget picker. -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

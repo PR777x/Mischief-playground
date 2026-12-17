@@ -168,7 +168,8 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
   from clear to solid, and whether the home search button starts typing or just opens
   the drawer.
 - **Clock**: where it goes (see above, on the Home screen page), 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
-  (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines.
+  (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines. The alarm
+  shows AM/PM, the weekday if it isn't today, and which app set it if not your clock app.
 - **Weather & today**: weather on or off, the place, units, next event, screen time.
 - **Home layout**: arc, column or row, and where it goes. Tap a spot on the little phone
   (any of 9 for a column or row, a corner for the arc). Arc size and arc line, search
