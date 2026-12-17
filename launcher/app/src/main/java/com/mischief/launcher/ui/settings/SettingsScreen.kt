@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.activity.compose.BackHandler
+import com.mischief.launcher.data.CrashLog
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.ui.ArrangeHomeSheet
@@ -198,6 +199,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var notificationAccess by remember { mutableStateOf(NotificationCenter.hasAccess(context)) }
     var isDefault by remember { mutableStateOf(LauncherActions.isDefaultLauncher(context)) }
     var usageAccess by remember { mutableStateOf(context.launcherApp.usage.checkAccess()) }
+    var crash by remember { mutableStateOf(CrashLog.read(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAccess = NotificationCenter.hasAccess(context)
         isDefault = LauncherActions.isDefaultLauncher(context)
@@ -954,6 +956,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "Switch home app",
                     if (isDefault) "Go back to Niagara or your phone's own launcher" else "Pick which launcher your home button opens",
                 ) { LauncherActions.openHomeSettings(context) }
+            }
+
+            // ---- Crash report
+            crash?.let { report ->
+                item { SectionHeader("Crash report") }
+                item {
+                    ClickRow("Share the last crash", report.lineSequence().drop(1).firstOrNull().orEmpty() + " \u2013 send it to whoever builds the launcher") {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share crash report")) }
+                    }
+                }
+                item {
+                    ClickRow("Clear crash report", "Remove it once it's been sent") {
+                        CrashLog.clear(context)
+                        crash = null
+                    }
+                }
             }
 
             // ---- Backup

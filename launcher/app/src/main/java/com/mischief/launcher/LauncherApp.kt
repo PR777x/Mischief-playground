@@ -3,6 +3,7 @@ package com.mischief.launcher
 import android.app.Application
 import android.content.Context
 import com.mischief.launcher.data.AppRepository
+import com.mischief.launcher.data.CrashLog
 import com.mischief.launcher.data.IconLoader
 import com.mischief.launcher.data.LauncherPrefs
 import com.mischief.launcher.data.UsageRepository
@@ -36,6 +37,7 @@ class LauncherApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         prefs = LauncherPrefs(this)
         repository = AppRepository(this)
         icons = IconLoader(this, repository)

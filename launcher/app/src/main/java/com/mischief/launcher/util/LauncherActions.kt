@@ -157,7 +157,19 @@ object LauncherActions {
         if (!start(context, direct, quiet = true)) start(context, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     }
 
+    /**
+     * Whether this is the home app. On Android 10+ the home *role* is the truth: after a crash
+     * or a "clear cache", some phones (Samsung especially) drop the preferred-activity record
+     * that [PackageManager.resolveActivity] reads, while the role stays with us. Checking only
+     * that record made settings say "Not your home screen yet" when it was.
+     */
     fun isDefaultLauncher(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val held = runCatching {
+                context.getSystemService(RoleManager::class.java)?.let { it.isRoleAvailable(RoleManager.ROLE_HOME) && it.isRoleHeld(RoleManager.ROLE_HOME) }
+            }.getOrNull()
+            if (held == true) return true
+        }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolved = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
         return resolved?.activityInfo?.packageName == context.packageName

@@ -230,6 +230,9 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
 - **Backup**: save your whole setup (home, folders, renames, settings) to a file, and
   restore it on a new phone or after a reinstall. Widgets aren't included: they belong to
   the phone.
+- **Crash report**: appears only after the launcher has crashed. It holds the error and
+  your phone model, stays on the phone, and can be shared from there so the cause can be
+  found instead of guessed.
 - **Updates**: shows your version, checks for a newer one and installs it in place.
 
 Monochrome and accent-tint use each app's themed (Material You) icon where the app has

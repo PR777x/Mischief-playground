@@ -77,6 +77,7 @@ import androidx.core.graphics.drawable.toBitmap
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.launcherApp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -233,10 +234,19 @@ fun rememberWidgetAdder(): (AppWidgetProviderInfo) -> Unit {
     }
 }
 
-/** One app's widgets, for the picker. */
-private class WidgetGroup(val appLabel: String, val widgets: List<WidgetChoice>)
+/** One app's widgets, for the picker. [key] is the package name: two apps can share a label. */
+private class WidgetGroup(val key: String, val appLabel: String, val widgets: List<WidgetChoice>)
 
-private class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val size: String)
+/** [key] is unique across the whole picker: the provider plus the profile it belongs to. */
+private class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val size: String, val key: String)
+
+/** Previews already drawn, so scrolling back up doesn't decode them again. */
+private val previewCache = object : android.util.LruCache<String, ImageBitmap>(16 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+/** At most two previews decode at once, however fast the list is flung. */
+private val previewGate = kotlinx.coroutines.sync.Semaphore(2)
 
 /** Every widget the installed apps offer, grouped by app and searchable. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -273,7 +283,7 @@ fun WidgetPickerSheet(onDismiss: () -> Unit, onPick: (AppWidgetProviderInfo) -> 
             else all.mapNotNull { g ->
                 if (g.appLabel.contains(q, ignoreCase = true)) g
                 else g.widgets.filter { it.label.contains(q, ignoreCase = true) }
-                    .takeIf { it.isNotEmpty() }?.let { WidgetGroup(g.appLabel, it) }
+                    .takeIf { it.isNotEmpty() }?.let { WidgetGroup(g.key, g.appLabel, it) }
             }
         }
         when {
@@ -284,7 +294,7 @@ fun WidgetPickerSheet(onDismiss: () -> Unit, onPick: (AppWidgetProviderInfo) -> 
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 shown.forEach { group ->
-                    item(key = "app:" + group.appLabel) {
+                    item(key = "app:" + group.key) {
                         Text(
                             group.appLabel,
                             color = MaterialTheme.colorScheme.primary,
@@ -292,7 +302,7 @@ fun WidgetPickerSheet(onDismiss: () -> Unit, onPick: (AppWidgetProviderInfo) -> 
                             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 4.dp),
                         )
                     }
-                    items(group.widgets, key = { it.info.provider.flattenToString() + it.info.profile.hashCode() }) { choice ->
+                    items(group.widgets, key = { "w:" + it.key }) { choice ->
                         WidgetChoiceRow(choice, onClick = { onPick(choice.info) })
                     }
                 }
@@ -304,18 +314,12 @@ fun WidgetPickerSheet(onDismiss: () -> Unit, onPick: (AppWidgetProviderInfo) -> 
 @Composable
 private fun WidgetChoiceRow(choice: WidgetChoice, onClick: () -> Unit) {
     val context = LocalContext.current
-    var preview by remember(choice.info) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(choice.info) {
-        val bitmap = withContext(Dispatchers.IO) {
-            runCatching {
-                val drawable = choice.info.loadPreviewImage(context, 0) ?: choice.info.loadIcon(context, 0)
-                val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 96
-                val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 96
-                val scale = minOf(1f, 480f / maxOf(w, h))
-                drawable.toBitmap((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1)).asImageBitmap()
-            }.getOrNull()
-        }
-        preview = bitmap
+    var preview by remember(choice.key) { mutableStateOf(previewCache.get(choice.key)) }
+    LaunchedEffect(choice.key) {
+        if (preview != null) return@LaunchedEffect
+        preview = previewGate.withPermit {
+            withContext(Dispatchers.IO) { loadPreview(context, choice) }
+        }?.also { previewCache.put(choice.key, it) }
     }
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 8.dp),
@@ -335,6 +339,26 @@ private fun WidgetChoiceRow(choice: WidgetChoice, onClick: () -> Unit) {
     }
 }
 
+/**
+ * A widget's picture for the picker, small. Previews are loaded at no more than xhdpi: some
+ * apps ship full-screen previews at xxxhdpi, and decoding dozens of those while the list
+ * scrolls ran the launcher out of memory. Anything that still fails just shows no picture.
+ */
+private fun loadPreview(context: Context, choice: WidgetChoice): ImageBitmap? = try {
+    val density = minOf(context.resources.displayMetrics.densityDpi, android.util.DisplayMetrics.DENSITY_XHIGH)
+    val drawable = choice.info.loadPreviewImage(context, density) ?: choice.info.loadIcon(context, density)
+    if (drawable == null) null else {
+        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 96
+        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 96
+        val scale = minOf(1f, 360f / maxOf(w, h))
+        drawable.toBitmap((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1)).asImageBitmap()
+    }
+} catch (e: Throwable) {
+    // OutOfMemoryError included: one bad preview mustn't take the launcher down.
+    android.util.Log.w("WidgetPicker", "No preview for ${choice.key}", e)
+    null
+}
+
 private fun loadWidgetGroups(context: Context, density: Float): List<WidgetGroup> {
     val pm = context.packageManager
     return context.launcherApp.widgets.providers()
@@ -342,14 +366,23 @@ private fun loadWidgetGroups(context: Context, density: Float): List<WidgetGroup
         .map { (pkg, infos) ->
             val appLabel = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
             WidgetGroup(
+                pkg,
                 appLabel,
                 infos.map { info ->
-                    WidgetChoice(info, runCatching { info.loadLabel(pm) }.getOrNull().orEmpty().ifBlank { appLabel }, widgetCells(info, density))
-                }.sortedBy { it.label.lowercase() },
+                    val label = runCatching { info.loadLabel(pm) }.getOrNull().orEmpty().ifBlank { appLabel }
+                    WidgetChoice(info, label, widgetCells(info, density), widgetKey(info))
+                }
+                    // Android can list the same widget twice (dual apps, secure folder): show it once.
+                    .distinctBy { it.key }
+                    .sortedBy { it.label.lowercase() },
             )
         }
         .sortedBy { it.appLabel.lowercase() }
 }
+
+/** The provider and its profile: unique for each widget the picker lists. */
+internal fun widgetKey(info: AppWidgetProviderInfo): String =
+    info.provider.flattenToString() + "@" + (info.profile?.hashCode() ?: 0)
 
 /** "4 × 2": the widget's size in home-screen cells. */
 private fun widgetCells(info: AppWidgetProviderInfo, density: Float): String {
