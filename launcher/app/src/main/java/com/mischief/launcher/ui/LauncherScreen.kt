@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.mischief.launcher.data.DrawerView
 import com.mischief.launcher.data.FOCUS_FOREVER
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.data.Folder
@@ -33,6 +32,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableLongStateOf
 import java.util.Calendar
 import com.mischief.launcher.launcherApp
+import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.update.UpdateStatus
 import com.mischief.launcher.notifications.NotificationCenter
 import com.mischief.launcher.util.LauncherActions
@@ -167,6 +167,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     var showWidgetMenu by remember { mutableStateOf(false) }
     var showFocusSheet by remember { mutableStateOf(false) }
     var showFocusApps by remember { mutableStateOf(false) }
+    var showArrange by remember { mutableStateOf(false) }
     val widgetId by launcher.widgets.widgetId.collectAsState()
     val addWidget = rememberWidgetAdder()
 
@@ -181,6 +182,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         showWidgetPicker = false
         showFocusSheet = false
         showFocusApps = false
+        showArrange = false
         dialog = null
     }
 
@@ -275,6 +277,12 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onSwipeDown = { if (settings.swipeDownForNotifications) LauncherActions.expandNotifications(context) },
                     onLongPressEmpty = { showHomeMenu = true },
                     onWidgetLongPress = { showWidgetMenu = true },
+                    onDoubleTapEmpty = if (settings.doubleTapToLock) ({
+                        if (!LockService.lock()) {
+                            Toast.makeText(context, "Turn on \u201cdouble-tap to lock\u201d in Accessibility settings", Toast.LENGTH_LONG).show()
+                            LockService.openSettings(context)
+                        }
+                    }) else null,
                     focusStatus = if (focusActive) focusLabel(settings, now) else null,
                     onFocusClick = { showFocusSheet = true },
                 )
@@ -310,18 +318,14 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             entry = target.entry,
             settings = settings,
             onHome = index >= 0,
-            canMoveUp = index > 0,
-            canMoveDown = index in 0 until state.home.lastIndex,
             folderName = target.folderId?.let { id -> state.folders.find { it.id == id }?.name },
             distracting = key in state.focusApps,
             onDismiss = { appSheet = null },
             onAction = { action ->
-                // Moving keeps the menu open so you can move several steps.
-                if (action != AppAction.MoveUp && action != AppAction.MoveDown) appSheet = null
+                appSheet = null
                 when (action) {
                     AppAction.ToggleHome -> prefs.toggleHome(key)
-                    AppAction.MoveUp -> prefs.moveOnHome(key, -1)
-                    AppAction.MoveDown -> prefs.moveOnHome(key, 1)
+                    AppAction.Arrange -> showArrange = true
                     AppAction.Rename -> dialog = DialogState.RenameApp(target.entry)
                     AppAction.AddToFolder -> dialog =
                         if (state.folders.isEmpty()) DialogState.NewFolder(key) else DialogState.PickFolder(key)
@@ -344,16 +348,13 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             FolderActionsSheet(
                 folder = folder,
                 onHome = index >= 0,
-                canMoveUp = index > 0,
-                canMoveDown = index in 0 until state.home.lastIndex,
                 onDismiss = { folderMenuId = null },
                 onAction = { action ->
-                    if (action != FolderAction.MoveUp && action != FolderAction.MoveDown) folderMenuId = null
+                    folderMenuId = null
                     when (action) {
                         FolderAction.Open -> folderSheetId = id
                         FolderAction.ToggleHome -> prefs.toggleHome(key)
-                        FolderAction.MoveUp -> prefs.moveOnHome(key, -1)
-                        FolderAction.MoveDown -> prefs.moveOnHome(key, 1)
+                        FolderAction.Arrange -> showArrange = true
                         FolderAction.Rename -> dialog = DialogState.RenameFolder(folder)
                         FolderAction.Delete -> prefs.deleteFolder(id)
                     }
@@ -404,6 +405,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                 showHomeMenu = false
                 showFocusSheet = true
             },
+            onArrange = {
+                showHomeMenu = false
+                showArrange = true
+            },
             onDismiss = { showHomeMenu = false },
             onAddWidget = {
                 showHomeMenu = false
@@ -439,6 +444,20 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                 showWidgetMenu = false
                 launcher.widgets.remove()
             },
+        )
+    }
+
+    if (showArrange) {
+        // Everything on home, including apps focus mode is hiding right now.
+        val allHome = state.home.mapNotNull { key ->
+            if (key.startsWith(FOLDER_PREFIX)) folders.find { it.key == key } else byKey[key]?.let { HomeEntry.App(it) }
+        }
+        ArrangeHomeSheet(
+            entries = allHome,
+            settings = settings,
+            onReorder = prefs::setHomeOrder,
+            onRemove = { prefs.toggleHome(it.key) },
+            onDismiss = { showArrange = false },
         )
     }
 

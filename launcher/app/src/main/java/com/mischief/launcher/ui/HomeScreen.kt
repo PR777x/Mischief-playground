@@ -94,6 +94,8 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onSwipeDown: () -> Unit,
     onLongPressEmpty: () -> Unit,
+    /** Double-tap on empty space, or null to leave double-taps alone (single taps stay instant). */
+    onDoubleTapEmpty: (() -> Unit)? = null,
     onWidgetLongPress: () -> Unit = {},
     /** "Focus on · until 17:00" while focus mode is on, else null. */
     focusStatus: String? = null,
@@ -102,13 +104,18 @@ fun HomeScreen(
     val density = LocalDensity.current
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
     val currentLongPress by rememberUpdatedState(onLongPressEmpty)
+    val currentDoubleTap by rememberUpdatedState(onDoubleTapEmpty)
+    val doubleTapOn = onDoubleTapEmpty != null
     val swipeDown = remember(density) {
         SwipeDownConnection(thresholdPx = with(density) { 56.dp.toPx() }) { currentSwipeDown() }
     }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTapGestures(onLongPress = { currentLongPress() })
+        Modifier.fillMaxSize().pointerInput(doubleTapOn) {
+            detectTapGestures(
+                onLongPress = { currentLongPress() },
+                onDoubleTap = if (doubleTapOn) ({ currentDoubleTap?.invoke() }) else null,
+            )
         },
     ) {
         val pageHeight = maxHeight

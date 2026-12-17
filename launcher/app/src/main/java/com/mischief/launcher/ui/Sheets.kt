@@ -24,8 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,9 +59,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-enum class AppAction { ToggleHome, MoveUp, MoveDown, Rename, AddToFolder, RemoveFromFolder, Category, ToggleFocus, Hide, Info, Uninstall }
+enum class AppAction { ToggleHome, Arrange, Rename, AddToFolder, RemoveFromFolder, Category, ToggleFocus, Hide, Info, Uninstall }
 
-enum class FolderAction { Open, ToggleHome, MoveUp, MoveDown, Rename, Delete }
+enum class FolderAction { Open, ToggleHome, Arrange, Rename, Delete }
 
 /** Long-press menu for an app: its shortcuts, then launcher actions. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,8 +70,6 @@ fun AppActionsSheet(
     entry: AppEntry,
     settings: LauncherSettings,
     onHome: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
     folderName: String?,
     distracting: Boolean,
     onDismiss: () -> Unit,
@@ -113,8 +110,7 @@ fun AppActionsSheet(
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.1f))
             }
             SheetRow(if (onHome) "Remove from home" else "Add to home", Icons.Default.Home) { onAction(AppAction.ToggleHome) }
-            if (onHome && canMoveUp) SheetRow("Move earlier", Icons.Default.KeyboardArrowUp) { onAction(AppAction.MoveUp) }
-            if (onHome && canMoveDown) SheetRow("Move later", Icons.Default.KeyboardArrowDown) { onAction(AppAction.MoveDown) }
+            if (onHome) SheetRow("Arrange home", Icons.Default.Menu) { onAction(AppAction.Arrange) }
             SheetRow("Rename", Icons.Default.Edit) { onAction(AppAction.Rename) }
             if (folderName != null) {
                 SheetRow("Remove from $folderName", Icons.Default.Close) { onAction(AppAction.RemoveFromFolder) }
@@ -138,8 +134,6 @@ fun AppActionsSheet(
 fun FolderActionsSheet(
     folder: Folder,
     onHome: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
     onDismiss: () -> Unit,
     onAction: (FolderAction) -> Unit,
 ) {
@@ -157,8 +151,7 @@ fun FolderActionsSheet(
             )
             SheetRow("Open", Icons.AutoMirrored.Filled.ArrowForward) { onAction(FolderAction.Open) }
             SheetRow(if (onHome) "Remove from home" else "Add to home", Icons.Default.Home) { onAction(FolderAction.ToggleHome) }
-            if (onHome && canMoveUp) SheetRow("Move earlier", Icons.Default.KeyboardArrowUp) { onAction(FolderAction.MoveUp) }
-            if (onHome && canMoveDown) SheetRow("Move later", Icons.Default.KeyboardArrowDown) { onAction(FolderAction.MoveDown) }
+            if (onHome) SheetRow("Arrange home", Icons.Default.Menu) { onAction(FolderAction.Arrange) }
             SheetRow("Rename", Icons.Default.Edit) { onAction(FolderAction.Rename) }
             SheetRow("Delete folder", Icons.Default.Delete) { onAction(FolderAction.Delete) }
         }

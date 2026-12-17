@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mischief Launcher</string>
+    <string name="lock_service_label">Mischief Launcher: double-tap to lock</string>
+    <string name="lock_service_description">Lets you double-tap an empty part of the home screen to turn the screen off. It does nothing else: it reads nothing on your screen and sees nothing you type.</string>
 </resources>

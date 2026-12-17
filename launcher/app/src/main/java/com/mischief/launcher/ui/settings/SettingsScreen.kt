@@ -1,5 +1,9 @@
 package com.mischief.launcher.ui.settings
 
+import com.mischief.launcher.data.FOLDER_PREFIX
+import com.mischief.launcher.lock.LockService
+import com.mischief.launcher.ui.ArrangeHomeSheet
+import com.mischief.launcher.ui.HomeEntry
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
 import com.mischief.launcher.data.DrawerView
@@ -197,6 +201,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
     val weather by launcher.weather.weather.collectAsState()
     var showFocusApps by remember { mutableStateOf(false) }
+    var showArrange by remember { mutableStateOf(false) }
+    var lockEnabled by remember { mutableStateOf(LockService.isEnabled(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { lockEnabled = LockService.isEnabled(context) }
     val focusActive = isFocusActive(s, System.currentTimeMillis())
     val is24h = DateFormat.is24HourFormat(context)
 
@@ -408,6 +415,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ) { v -> update { it.copy(showSearchButton = v) } }
             }
             item { SwitchRow("Swipe down for notifications", null, s.swipeDownForNotifications) { v -> update { it.copy(swipeDownForNotifications = v) } } }
+            item { ClickRow("Arrange home", "Drag your home apps and folders into order") { showArrange = true } }
+            if (LockService.supported) {
+                item {
+                    SwitchRow(
+                        "Double-tap to lock",
+                        when {
+                            !s.doubleTapToLock -> "Double-tap an empty spot on home to turn the screen off"
+                            lockEnabled -> "On. Double-tap an empty spot on home."
+                            else -> "One more step: turn on \u201cMischief Launcher: double-tap to lock\u201d in Accessibility settings. Tap here."
+                        },
+                        s.doubleTapToLock,
+                    ) { v ->
+                        update { it.copy(doubleTapToLock = v) }
+                        if (v && !lockEnabled) LockService.openSettings(context)
+                    }
+                }
+                if (s.doubleTapToLock && !lockEnabled) {
+                    item { ClickRow("Open Accessibility settings", "Under Installed apps or Downloaded apps") { LockService.openSettings(context) } }
+                    item { RestrictedSettingsRow { LauncherActions.openOwnAppInfo(context) } }
+                }
+            }
 
             // ---- Widget
             item { SectionHeader("Widget") }
@@ -618,6 +646,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                 scope.launch { launcher.weather.refresh(prefs.state.value.settings, force = true) }
             },
             onDismiss = { showPlaceDialog = false },
+        )
+    }
+    if (showArrange) {
+        val byKey = entries.associateBy { it.key }
+        val homeEntries = state.home.mapNotNull { key ->
+            if (key.startsWith(FOLDER_PREFIX)) {
+                state.folders.find { FOLDER_PREFIX + it.id == key }?.let { f -> HomeEntry.FolderEntry(f, f.apps.mapNotNull { byKey[it] }) }
+            } else {
+                byKey[key]?.let { HomeEntry.App(it) }
+            }
+        }
+        ArrangeHomeSheet(
+            entries = homeEntries,
+            settings = s,
+            onReorder = prefs::setHomeOrder,
+            onRemove = { prefs.toggleHome(it.key) },
+            onDismiss = { showArrange = false },
         )
     }
     if (showFocusApps) {

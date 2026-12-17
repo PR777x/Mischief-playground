@@ -116,6 +116,20 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- Optional: double-tap the home screen to lock. Off until the user turns it on
+             in Accessibility settings; it receives no events and reads no screen content. -->
+        <service
+            android:name=".lock.LockService"
+            android:exported="true"
+            android:label="@string/lock_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/lock_service" />
+        </service>
         <!-- Android's installer reports back here while installing an update. -->
         <receiver
             android:name=".update.InstallResultReceiver"

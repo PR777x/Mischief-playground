@@ -109,7 +109,7 @@ data class LauncherSettings(
     val focusDays: Int = WEEKDAYS,
     /** Turned off by hand during a scheduled stretch: stays off until then. */
     val focusSkipUntil: Long = 0L,
-    // @@settings-end
+    val doubleTapToLock: Boolean = false,
 )
 
 data class LauncherState(
@@ -177,11 +177,10 @@ class LauncherPrefs(context: Context) {
         s.copy(home = if (key in s.home) s.home - key else s.home + key)
     }
 
-    fun moveOnHome(key: String, delta: Int) = update { s ->
-        val from = s.home.indexOf(key)
-        val to = from + delta
-        if (from < 0 || to !in s.home.indices) s
-        else s.copy(home = s.home.toMutableList().apply { add(to, removeAt(from)) })
+    /** A new order for the home screen. Keys not on home already are ignored. */
+    fun setHomeOrder(keys: List<String>) = update { s ->
+        val ordered = keys.filter { it in s.home }.distinct()
+        s.copy(home = ordered + s.home.filter { it !in ordered })
     }
 
     fun hide(key: String) = update { s ->
@@ -321,6 +320,7 @@ class LauncherPrefs(context: Context) {
             put("textScale", st.textScale.toDouble())
             put("showSuggestions", st.showSuggestions)
             put("usagePromptDismissed", st.usagePromptDismissed)
+            put("doubleTapToLock", st.doubleTapToLock)
             put("focusSkipUntil", st.focusSkipUntil)
             put("focusDays", st.focusDays)
             put("focusEnd", st.focusEnd)
@@ -374,6 +374,7 @@ class LauncherPrefs(context: Context) {
                 textScale = float("textScale", d.textScale),
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
+                doubleTapToLock = bool("doubleTapToLock", d.doubleTapToLock),
                 focusSkipUntil = o.optLong("focusSkipUntil", d.focusSkipUntil),
                 focusDays = o.optInt("focusDays", d.focusDays),
                 focusEnd = o.optInt("focusEnd", d.focusEnd),
