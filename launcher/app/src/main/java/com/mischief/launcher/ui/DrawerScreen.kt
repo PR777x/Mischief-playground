@@ -149,6 +149,8 @@ fun DrawerScreen(
     settings: LauncherSettings,
     suggestions: List<AppEntry>,
     usage: Map<String, Int>,
+    insights: DrawerInsights?,
+    insightActions: InsightActions,
     isActive: Boolean,
     searchFocusToken: Int,
     onAppClick: (AppEntry) -> Unit,
@@ -231,6 +233,22 @@ fun DrawerScreen(
                     modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(hideKeyboardOnScroll),
                     contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp),
                 ) {
+                    // Suggestions sit above the A–Z list, and only while not searching.
+                    if (query.isBlank() && insights != null) {
+                        if (insights.showUsagePrompt) {
+                            item(key = "insight-usage") {
+                                UsagePromptCard(insightActions.onAllowUsage, insightActions.onDismissPrompt)
+                            }
+                        }
+                        if (insights.forHome.isNotEmpty()) {
+                            item(key = "insight-home") {
+                                HomeSuggestionsRow(insights.forHome, settings, insights.fromPhoneUsage, insightActions)
+                            }
+                        }
+                        if (insights.unused.isNotEmpty()) {
+                            item(key = "insight-unused") { UnusedAppsRow(insights, insightActions.onOpenUnused) }
+                        }
+                    }
                     items(model.items, key = { it.id }, contentType = { it::class }) { item ->
                         when (item) {
                             is DrawerItem.Header -> SectionLabel(item.letter, Modifier.padding(start = 28.dp, top = 18.dp, bottom = 2.dp))
@@ -260,7 +278,8 @@ fun DrawerScreen(
                         onActiveLetterChange = { letter ->
                             activeLetter = letter
                             val index = letter?.let { model.letterIndex[it] }
-                            if (index != null) scope.launch { listState.scrollToItem(index) }
+                            val offset = insights?.itemCount ?: 0
+                            if (index != null) scope.launch { listState.scrollToItem(index + offset) }
                         },
                         modifier = Modifier.width(36.dp).fillMaxHeight().padding(vertical = 24.dp),
                     )

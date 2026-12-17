@@ -134,8 +134,17 @@ object LauncherActions {
         }
     }
 
+    /** Android's own "Home app" picker, to switch to Niagara, the stock launcher or this one. */
     fun openHomeSettings(context: Context) {
-        start(context, Intent(Settings.ACTION_HOME_SETTINGS))
+        if (start(context, Intent(Settings.ACTION_HOME_SETTINGS), quiet = true)) return
+        if (start(context, Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), quiet = true)) return
+        start(context, Intent(Settings.ACTION_SETTINGS))
+    }
+
+    /** The system page where the user turns on Usage access for this launcher. */
+    fun openUsageAccessSettings(context: Context) {
+        val direct = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        if (!start(context, direct, quiet = true)) start(context, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     }
 
     fun isDefaultLauncher(context: Context): Boolean {

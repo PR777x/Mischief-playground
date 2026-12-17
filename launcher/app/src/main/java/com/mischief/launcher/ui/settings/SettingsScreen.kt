@@ -105,9 +105,11 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     var notificationAccess by remember { mutableStateOf(NotificationCenter.hasAccess(context)) }
     var isDefault by remember { mutableStateOf(LauncherActions.isDefaultLauncher(context)) }
+    var usageAccess by remember { mutableStateOf(context.launcherApp.usage.checkAccess()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAccess = NotificationCenter.hasAccess(context)
         isDefault = LauncherActions.isDefaultLauncher(context)
+        usageAccess = context.launcherApp.usage.checkAccess()
     }
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isDefault = LauncherActions.isDefaultLauncher(context)
@@ -276,6 +278,34 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { SwitchRow("Letter strip", "A to Z along the edge, to jump", s.showLetterStrip) { v -> update { it.copy(showLetterStrip = v) } } }
             item { SliderRow("Text size", s.textScale, 0.85f..1.3f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(textScale = v) } } }
 
+            // ---- Suggestions
+            item { SectionHeader("Suggestions") }
+            item {
+                SwitchRow(
+                    "Suggestions in the drawer",
+                    "Most-used apps to add to home, and apps you never open",
+                    s.showSuggestions,
+                ) { v -> update { it.copy(showSuggestions = v) } }
+            }
+            item {
+                ClickRow(
+                    if (usageAccess) "Usage access: on" else "Turn on usage access",
+                    if (usageAccess) {
+                        "Suggestions use how you use your whole phone. Tap to turn it off."
+                    } else {
+                        "Lets suggestions use how you use your whole phone, not just this launcher. Stays on your phone."
+                    },
+                ) { LauncherActions.openUsageAccessSettings(context) }
+            }
+            if (state.dismissedSuggestions.isNotEmpty() || state.keptApps.isNotEmpty()) {
+                item {
+                    val count = state.dismissedSuggestions.size + state.keptApps.size
+                    ClickRow("Bring back dismissed apps", "$count app${if (count == 1) "" else "s"} you said no to or chose to keep") {
+                        prefs.resetSuggestions()
+                    }
+                }
+            }
+
             // ---- Notifications
             item { SectionHeader("Notifications") }
             if (!notificationAccess) {
@@ -307,6 +337,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                     TextButton(onClick = { prefs.unhide(app.key) }) { Text("Unhide") }
                 }
+            }
+
+            // ---- Home app
+            item { SectionHeader("Home app") }
+            item {
+                ClickRow(
+                    "Switch home app",
+                    if (isDefault) "Go back to Niagara or your phone's own launcher" else "Pick which launcher your home button opens",
+                ) { LauncherActions.openHomeSettings(context) }
             }
 
             item { SectionHeader("About") }

@@ -5,6 +5,7 @@ import android.content.Context
 import com.mischief.launcher.data.AppRepository
 import com.mischief.launcher.data.IconLoader
 import com.mischief.launcher.data.LauncherPrefs
+import com.mischief.launcher.data.UsageRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +20,8 @@ class LauncherApp : Application() {
         private set
     lateinit var icons: IconLoader
         private set
+    lateinit var usage: UsageRepository
+        private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -27,6 +30,7 @@ class LauncherApp : Application() {
         prefs = LauncherPrefs(this)
         repository = AppRepository(this)
         icons = IconLoader(this, repository)
+        usage = UsageRepository(this)
         // An installed or updated app may have a new icon: drop cached ones.
         scope.launch { repository.apps.drop(1).collect { icons.clear() } }
     }

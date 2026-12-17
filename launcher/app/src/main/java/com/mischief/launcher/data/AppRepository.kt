@@ -2,6 +2,7 @@ package com.mischief.launcher.data
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherActivityInfo
@@ -106,6 +107,7 @@ class AppRepository(private val context: Context) {
                     userSerial = serial,
                     isWorkProfile = user != me,
                     installTime = info.firstInstallTime,
+                    isSystem = info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
                 )
             }
         }

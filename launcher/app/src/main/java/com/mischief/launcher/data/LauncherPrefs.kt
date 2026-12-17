@@ -63,6 +63,11 @@ data class LauncherSettings(
     val openKeyboardInDrawer: Boolean = true,
     val showLetterStrip: Boolean = true,
     val textScale: Float = 1f,
+    // Suggestions
+    /** "Suggested for home" and "Unused apps" at the top of the drawer. */
+    val showSuggestions: Boolean = true,
+    /** The user said "Not now" to the usage access card in the drawer. */
+    val usagePromptDismissed: Boolean = false,
 )
 
 data class LauncherState(
@@ -76,6 +81,10 @@ data class LauncherState(
     val launches: List<String> = emptyList(),
     /** True once the home screen got its first-run defaults. */
     val seeded: Boolean = false,
+    /** App keys the user doesn't want suggested for the home screen. */
+    val dismissedSuggestions: Set<String> = emptySet(),
+    /** App keys the user chose to keep, so they're left out of "Unused apps". */
+    val keptApps: Set<String> = emptySet(),
 ) {
     /** Launch count per app over the recent history. */
     val usage: Map<String, Int> by lazy { launches.groupingBy { it }.eachCount() }
@@ -159,6 +168,13 @@ class LauncherPrefs(context: Context) {
         s.copy(folders = s.folders.filterNot { it.id == folderId }, home = s.home - (FOLDER_PREFIX + folderId))
     }
 
+    fun dismissSuggestion(key: String) = update { it.copy(dismissedSuggestions = it.dismissedSuggestions + key) }
+
+    fun keepApp(key: String) = update { it.copy(keptApps = it.keptApps + key) }
+
+    /** Brings back every suggestion and unused app the user waved away. */
+    fun resetSuggestions() = update { it.copy(dismissedSuggestions = emptySet(), keptApps = emptySet()) }
+
     /** First run only: put a few everyday apps on the home screen. */
     fun seedHome(keys: List<String>) = update { s ->
         if (s.seeded) s else s.copy(home = (s.home + keys).distinct(), seeded = true)
@@ -189,6 +205,8 @@ class LauncherPrefs(context: Context) {
             })
             put("launches", JSONArray(s.launches))
             put("seeded", s.seeded)
+            put("dismissedSuggestions", JSONArray(s.dismissedSuggestions.toList()))
+            put("keptApps", JSONArray(s.keptApps.toList()))
             put("settings", encodeSettings(s.settings))
         }.toString()
 
@@ -219,6 +237,8 @@ class LauncherPrefs(context: Context) {
             put("openKeyboardInDrawer", st.openKeyboardInDrawer)
             put("showLetterStrip", st.showLetterStrip)
             put("textScale", st.textScale.toDouble())
+            put("showSuggestions", st.showSuggestions)
+            put("usagePromptDismissed", st.usagePromptDismissed)
         }
 
         fun decodeSettings(o: JSONObject): LauncherSettings {
@@ -253,6 +273,8 @@ class LauncherPrefs(context: Context) {
                 openKeyboardInDrawer = bool("openKeyboardInDrawer", d.openKeyboardInDrawer),
                 showLetterStrip = bool("showLetterStrip", d.showLetterStrip),
                 textScale = float("textScale", d.textScale),
+                showSuggestions = bool("showSuggestions", d.showSuggestions),
+                usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
             )
         }
 
@@ -269,6 +291,8 @@ class LauncherPrefs(context: Context) {
                 },
                 launches = o.optJSONArray("launches").strings(),
                 seeded = o.optBoolean("seeded", false),
+                dismissedSuggestions = o.optJSONArray("dismissedSuggestions").strings().toSet(),
+                keptApps = o.optJSONArray("keptApps").strings().toSet(),
                 settings = decodeSettings(o.optJSONObject("settings") ?: JSONObject()),
             )
         }

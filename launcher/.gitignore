@@ -7,3 +7,8 @@ captures/
 .externalNativeBuild/
 .cxx/
 build/
+
+# Signing key and its passwords: never commit these.
+signing.properties
+*.jks
+*.keystore

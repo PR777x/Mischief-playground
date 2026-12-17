@@ -12,9 +12,9 @@ Kotlin + Jetpack Compose, no third-party libraries. Android 8.0+ (API 26).
 |---|---|---|---|---|
 | ![](docs/home-ember.png) | ![](docs/home-neon.png) | ![](docs/arc-top.png) | ![](docs/column-left.png) | ![](docs/row-bottom.png) |
 
-| Drawer | Picking the layout |
-|---|---|
-| ![](docs/drawer.png) | ![](docs/settings-layout.png) |
+| Drawer | Suggestions | Unused apps | Picking the layout |
+|---|---|---|---|
+| ![](docs/drawer.png) | ![](docs/drawer-insights.png) | ![](docs/unused-sheet.png) | ![](docs/settings-layout.png) |
 
 *These previews are rendered off-device with stand-in icons. On your phone you see your
 real apps' icons.*
@@ -50,6 +50,18 @@ real apps' icons.*
   jumping. Your folders, "Recently installed" and Customize are at the end.
 - Work profile apps are included, with a small badge.
 
+**Suggestions** (top of the drawer, while you're not searching)
+- **Suggested for home**: the apps you open most that aren't on your home screen yet,
+  with how often you use them. Tap one to add it; tap × to stop suggesting it.
+- **Unused apps**: how many apps you haven't opened in 30+ days and how much space they
+  take. Tap it for the list, with **Uninstall** or **Keep** (drops it off the list) on each.
+  System apps, keyboards, launchers (Niagara included) and your phone and SMS apps are
+  never on it.
+- Both work best with **Usage access** turned on, which the drawer asks for once. It lets
+  the launcher see how you use your whole phone, including the weeks before you installed
+  it. Nothing leaves your phone. Without it, home suggestions come from what you open in
+  this launcher, and there's no unused list.
+
 **Long-press any app**
 - Its own shortcuts (e.g. "New message"), when this is your default launcher.
 - Add to / remove from home, move earlier / later, rename, add to folder, hide,
@@ -75,6 +87,9 @@ A live preview at the top shows each change as you make it.
   (any of 9 for a column or row, a corner for the arc). Arc size and arc line, search
   button, swipe down for notifications.
 - **App drawer**: keyboard on open, letter strip, text size.
+- **Suggestions**: on or off, usage access, and bringing back apps you dismissed or kept.
+- **Home app**: **Switch home app** opens Android's home app picker, to go back to
+  Niagara or your phone's own launcher.
 - **Notifications** and **hidden apps**.
 
 Monochrome and accent-tint use each app's themed (Material You) icon where the app has
@@ -113,8 +128,32 @@ from Customize.
 
 ### Going back to Niagara
 
-Settings → Apps → Default apps → Home app, pick Niagara. Nothing is lost: both keep
-their own setups.
+In Customize, tap **Switch home app** and pick Niagara (or your phone's own launcher).
+That's the same as Android's Settings → Apps → Default apps → Home app. Nothing is lost:
+both keep their own setups, and you can switch back any time.
+
+## Signing
+
+Android only installs an update over an app signed with the same key. So that each new
+APK installs over the last one and keeps your setup, builds are signed with your own key,
+which never goes in the repo:
+
+- **GitHub Actions** reads it from two repository secrets (Settings → Secrets and
+  variables → Actions → New repository secret):
+  - `MISCHIEF_KEYSTORE_BASE64`: the keystore file, base64-encoded
+  - `MISCHIEF_KEYSTORE_PASSWORD`: its password
+- **A build on your computer** reads `launcher/signing.properties` (gitignored):
+
+  ```properties
+  storeFile=/path/to/mischief-release.jks
+  storePassword=...
+  keyAlias=mischief
+  ```
+
+Without either, the APK is signed with a throwaway debug key: it works, but won't
+install over a copy signed with your key (the Actions run shows a warning). Keep a
+backup of the keystore and password somewhere safe, like a password manager. If you
+lose them, you'll have to uninstall once and set up again.
 
 ## Where things are
 
@@ -125,6 +164,7 @@ app/src/main/java/com/mischief/launcher/
   data/
     AppRepository.kt           list of installed apps, kept up to date
     IconLoader.kt              icon loading, themed monochrome icons, cache
+    UsageRepository.kt         phone-wide app usage (with usage access), app sizes
     LauncherPrefs.kt           everything you set up (favorites, folders, settings,
                                launch history), saved as JSON
   notifications/               notification listener and what it publishes to the UI
@@ -138,6 +178,8 @@ app/src/main/java/com/mischief/launcher/
     Components.kt              app icons (colors, shapes, glow), rows, folders
     Sheets.kt                  long-press menus, folder pop-ups, dialogs
     Search.kt                  search ranking (unit tested)
+    Insights.kt                home suggestions and unused apps (unit tested)
+    InsightsUi.kt              the suggestion cards and the unused apps sheet
     Theme.kt                   accent colors, wallpaper accent, clock fonts, theme presets
     settings/                  the Customize screen
   util/LauncherActions.kt      launching apps, shortcuts, system intents

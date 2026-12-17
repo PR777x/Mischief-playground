@@ -1,5 +1,6 @@
 package com.mischief.launcher.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,12 +70,45 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             .mapNotNull { (key, list) -> byNotificationKey[key]?.let { app -> list.firstOrNull()?.let { NotificationPeek(app, it) } } }
             .maxByOrNull { it.notification.postTime }
     }
-    // Most-used apps first; fall back to the home screen while there's no history yet.
-    val suggestions = remember(state.usage, byKey, homeEntries) {
-        val used = state.usage.entries.sortedByDescending { it.value }.mapNotNull { byKey[it.key] }
+    val usageRepo = launcher.usage
+    val usageSnapshot by usageRepo.snapshot.collectAsState()
+    val hasUsageAccess by usageRepo.hasAccess.collectAsState()
+
+    // Most-used apps first (phone-wide when usage access is on, plus opens from here);
+    // fall back to the home screen while there's no history yet.
+    val suggestions = remember(state.usage, usageSnapshot, entries, homeEntries) {
+        fun score(e: AppEntry): Int {
+            val phone = if (e.app.isWorkProfile) 0 else usageSnapshot?.recent?.get(e.app.packageName)?.opens ?: 0
+            return phone + 2 * (state.usage[e.key] ?: 0)
+        }
+        val used = entries.map { it to score(it) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
         val fallback = homeEntries.filterIsInstance<HomeEntry.App>().map { it.entry }
         (used + fallback).distinctBy { it.key }.take(8)
     }
+
+    // Apps on the home screen, directly or inside a folder that's there.
+    val onHome = remember(state.home, state.folders) {
+        state.home.toSet() + state.folders.filter { FOLDER_PREFIX + it.id in state.home }.flatMap { it.apps }
+    }
+    val forHome = remember(entries, onHome, state.dismissedSuggestions, usageSnapshot, state.usage) {
+        suggestForHome(entries, { it.app }, onHome, state.dismissedSuggestions, usageSnapshot?.recent, state.usage)
+    }
+    val unusedApps = remember(entries, usageSnapshot, state.keptApps) {
+        usageSnapshot?.let { u -> findUnused(entries, { it.app }, u.lastUsed, u.protectedPackages, state.keptApps, u.takenAt) }
+            .orEmpty()
+    }
+    var appSizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    val unusedPackages = remember(unusedApps) { unusedApps.map { it.item.app.packageName } }
+    LaunchedEffect(unusedPackages) { appSizes = usageRepo.appSizes(unusedPackages) }
+    val unused = remember(unusedApps, appSizes) {
+        unusedApps.map { it.copy(sizeBytes = appSizes[it.item.app.packageName]) }
+    }
+    val insights = if (!settings.showSuggestions) null else DrawerInsights(
+        showUsagePrompt = !hasUsageAccess && !settings.usagePromptDismissed,
+        fromPhoneUsage = usageSnapshot != null,
+        forHome = forHome,
+        unused = unused,
+    )
     val recentApps = remember(entries) { entries.sortedByDescending { it.app.installTime }.take(15) }
 
     // First run: put a few everyday apps on the home screen.
@@ -86,6 +120,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     var folderSheetId by remember { mutableStateOf<String?>(null) }
     var folderMenuId by remember { mutableStateOf<String?>(null) }
     var showRecent by remember { mutableStateOf(false) }
+    var showUnused by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<DialogState?>(null) }
 
     fun closeOverlays() {
@@ -93,6 +128,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         folderSheetId = null
         folderMenuId = null
         showRecent = false
+        showUnused = false
         dialog = null
     }
 
@@ -111,6 +147,9 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         closeOverlays()
         scope.launch { pagerState.scrollToPage(0) }
     }
+    // Usage numbers: re-read on coming back (e.g. from granting access) and on opening the drawer.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { usageRepo.refresh() } }
+    LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 1) usageRepo.refresh() }
     BackHandler {
         if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
     }
@@ -118,6 +157,19 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     val launch: (AppEntry) -> Unit = {
         prefs.recordLaunch(it.key)
         LauncherActions.launch(context, it.app)
+    }
+    val insightActions = remember(prefs, context) {
+        InsightActions(
+            onAllowUsage = { LauncherActions.openUsageAccessSettings(context) },
+            onDismissPrompt = { prefs.updateSettings { it.copy(usagePromptDismissed = true) } },
+            onAddToHome = { entry ->
+                if (entry.key !in prefs.state.value.home) prefs.toggleHome(entry.key)
+                Toast.makeText(context, "Added ${entry.label} to home", Toast.LENGTH_SHORT).show()
+            },
+            onDismissSuggestion = { prefs.dismissSuggestion(it.key) },
+            onAppLongClick = { appSheet = AppSheetTarget(it, null) },
+            onOpenUnused = { showUnused = true },
+        )
     }
 
     Box(
@@ -156,6 +208,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     settings = settings,
                     suggestions = suggestions,
                     usage = state.usage,
+                    insights = insights,
+                    insightActions = insightActions,
                     isActive = pagerState.settledPage == 1,
                     searchFocusToken = searchFocusToken,
                     onAppClick = launch,
@@ -245,6 +299,18 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                 },
             )
         }
+    }
+
+    if (showUnused) {
+        UnusedAppsSheet(
+            apps = unused,
+            settings = settings,
+            now = usageSnapshot?.takenAt ?: System.currentTimeMillis(),
+            onDismiss = { showUnused = false },
+            // The sheet stays open: an uninstalled app drops off the list by itself.
+            onUninstall = { LauncherActions.uninstall(context, it.app) },
+            onKeep = { prefs.keepApp(it.key) },
+        )
     }
 
     if (showRecent) {
