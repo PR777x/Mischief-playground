@@ -4,7 +4,6 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.drawable.BitmapDrawable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,27 +41,18 @@ object WallpaperSnapshot {
         }
     }
 
-    /** What home's wallpaper looks like: our copy if it's current, else Android's own image if it lets us, else null. */
+    /** What home's wallpaper looks like: our copy if it's still the one on the phone, else null. */
     suspend fun load(ctx: Context): Bitmap? = withContext(Dispatchers.IO) {
         val context = ctx.applicationContext
         val wm = WallpaperManager.getInstance(context)
         val current = runCatching { wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("id", Int.MIN_VALUE)
         val file = File(context.filesDir, FILE)
-        if (file.exists() && current >= 0 && current == saved) {
-            BitmapFactory.decodeFile(file.path)?.let { return@withContext it }
-        }
-        // Older Android (or a phone that allows it) can read the wallpaper directly.
-        runCatching {
-            (wm.peekDrawable() as? BitmapDrawable)?.bitmap?.let { full ->
-                val h = (full.height * WIDTH.toFloat() / full.width).roundToInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(full, WIDTH, h, true)
-            }
-        }.getOrNull()
+        if (file.exists() && current >= 0 && current == saved) BitmapFactory.decodeFile(file.path) else null
     }
 
     /** The home wallpaper's main colors (ARGB), brightest role first, or empty if unknown. */
-    fun colors(context: Context): List<Int> = runCatching {
+    fun colors(context: Context): List<Int> = if (android.os.Build.VERSION.SDK_INT < 27) emptyList() else runCatching {
         val c = WallpaperManager.getInstance(context.applicationContext).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) ?: return emptyList()
         listOfNotNull(c.primaryColor, c.secondaryColor, c.tertiaryColor).map { it.toArgb() }
     }.getOrDefault(emptyList())
