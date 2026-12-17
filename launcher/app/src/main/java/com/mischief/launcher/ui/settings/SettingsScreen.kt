@@ -1,5 +1,17 @@
 package com.mischief.launcher.ui.settings
 
+import android.Manifest
+import androidx.compose.ui.platform.LocalDensity
+import com.mischief.launcher.data.Agenda
+import com.mischief.launcher.data.NO_COORDINATE
+import com.mischief.launcher.data.TempUnit
+import com.mischief.launcher.data.useFahrenheit
+import com.mischief.launcher.data.weatherDescription
+import com.mischief.launcher.ui.MAX_WIDGET_HEIGHT
+import com.mischief.launcher.ui.MIN_WIDGET_HEIGHT
+import com.mischief.launcher.ui.WidgetPickerSheet
+import com.mischief.launcher.ui.rememberWidgetAdder
+import com.mischief.launcher.ui.widgetHeightDp
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,7 +112,7 @@ import com.mischief.launcher.ui.wallpaperAccent
 import com.mischief.launcher.ui.weight
 import com.mischief.launcher.util.LauncherActions
 
-private val Subtle = Color.White.copy(alpha = 0.6f)
+internal val Subtle = Color.White.copy(alpha = 0.6f)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -155,6 +167,27 @@ fun SettingsScreen(onBack: () -> Unit) {
             Toast.makeText(context, if (ok) "Setup restored" else "That file isn't a Mischief Launcher backup", Toast.LENGTH_LONG).show()
         }
     }
+    // Weather, the daily summary and the widget.
+    var showPlaceDialog by remember { mutableStateOf(false) }
+    var showWidgetPicker by remember { mutableStateOf(false) }
+    val widgetId by launcher.widgets.widgetId.collectAsState()
+    val widgetInfo = remember(widgetId) { launcher.widgets.info(widgetId) }
+    val addWidget = rememberWidgetAdder()
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scope.launch { launcher.weather.refresh(prefs.state.value.settings, force = true) }
+        else {
+            Toast.makeText(context, "No location, so type a city instead", Toast.LENGTH_LONG).show()
+            showPlaceDialog = true
+        }
+    }
+    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            update { it.copy(showNextEvent = false) }
+            Toast.makeText(context, "The next event needs calendar access", Toast.LENGTH_LONG).show()
+        }
+    }
+    val weather by launcher.weather.weather.collectAsState()
+
     val entries = remember(apps, state.renames) { buildEntries(apps, emptySet(), state.renames) }
     val previewApps = remember(entries, state.home) {
         val byKey = entries.associateBy { it.key }
@@ -277,6 +310,53 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { SwitchRow("Battery", null, s.showBattery) { v -> update { it.copy(showBattery = v) } } }
             item { SwitchRow("Next alarm", "When one is set within a day", s.showAlarm) { v -> update { it.copy(showAlarm = v) } } }
 
+            // ---- Weather and today
+            item { SectionHeader("Weather & today") }
+            item {
+                val where = s.weatherPlace.ifBlank { "where you are" }
+                val now = weather?.takeIf { s.showWeather }
+                    ?.let { " \u00b7 now ${it.temperature}\u00b0, ${weatherDescription(it.code).lowercase()}, ${it.low}\u2013${it.high}\u00b0" }
+                    .orEmpty()
+                SwitchRow("Weather", "Next to the date, for $where$now", s.showWeather) { v ->
+                    update { it.copy(showWeather = v) }
+                    if (!v) launcher.weather.clear()
+                    else if (s.weatherLat == NO_COORDINATE && !launcher.weather.hasLocationPermission()) {
+                        askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    }
+                }
+            }
+            if (s.showWeather) {
+                item {
+                    ClickRow("Place", s.weatherPlace.ifBlank { "Where you are (rough location only)" }) { showPlaceDialog = true }
+                }
+                item {
+                    val auto = if (useFahrenheit(TempUnit.AUTO)) "\u00b0F" else "\u00b0C"
+                    ChoiceRow("Units", TempUnit.entries, s.tempUnit, { u ->
+                        when (u) {
+                            TempUnit.AUTO -> "Auto ($auto)"
+                            TempUnit.CELSIUS -> "\u00b0C"
+                            TempUnit.FAHRENHEIT -> "\u00b0F"
+                        }
+                    }) { v -> update { it.copy(tempUnit = v) } }
+                }
+            }
+            item {
+                SwitchRow("Next event", "What's next on your calendar today, under the clock", s.showNextEvent) { v ->
+                    update { it.copy(showNextEvent = v) }
+                    if (v && !Agenda.hasPermission(context)) askCalendar.launch(Manifest.permission.READ_CALENDAR)
+                }
+            }
+            item {
+                SwitchRow(
+                    "Screen time today",
+                    if (usageAccess) "Time on your phone since midnight" else "Needs usage access (see Suggestions)",
+                    s.showScreenTime,
+                ) { v ->
+                    update { it.copy(showScreenTime = v) }
+                    if (v && !usageAccess) LauncherActions.openUsageAccessSettings(context)
+                }
+            }
+
             // ---- Home
             item { SectionHeader("Home layout") }
             item {
@@ -316,6 +396,25 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ) { v -> update { it.copy(showSearchButton = v) } }
             }
             item { SwitchRow("Swipe down for notifications", null, s.swipeDownForNotifications) { v -> update { it.copy(swipeDownForNotifications = v) } } }
+
+            // ---- Widget
+            item { SectionHeader("Widget") }
+            item {
+                ClickRow(
+                    if (widgetInfo != null) "Change widget" else "Add a widget",
+                    widgetInfo?.let { "Showing: ${it.loadLabel(context.packageManager)}" }
+                        ?: "One widget under the clock. You can also long-press the home screen.",
+                ) { showWidgetPicker = true }
+            }
+            if (widgetInfo != null) {
+                item {
+                    val density = LocalDensity.current.density
+                    SliderRow("Widget height", widgetHeightDp(s, widgetInfo, density), MIN_WIDGET_HEIGHT..MAX_WIDGET_HEIGHT, { "${it.toInt()} dp" }) { v ->
+                        update { it.copy(widgetHeight = v) }
+                    }
+                }
+                item { ClickRow("Remove widget", null) { launcher.widgets.remove() } }
+            }
 
             // ---- Drawer
             item { SectionHeader("App drawer") }
@@ -437,6 +536,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
             }
         }
+    }
+
+    if (showPlaceDialog) {
+        PlaceDialog(
+            current = s.weatherPlace,
+            onPick = { place ->
+                showPlaceDialog = false
+                launcher.weather.clear()
+                if (place == null) {
+                    update { it.copy(weatherPlace = "", weatherLat = NO_COORDINATE, weatherLon = NO_COORDINATE) }
+                    if (!launcher.weather.hasLocationPermission()) askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                } else {
+                    update { it.copy(weatherPlace = place.name, weatherLat = place.lat, weatherLon = place.lon) }
+                }
+                scope.launch { launcher.weather.refresh(prefs.state.value.settings, force = true) }
+            },
+            onDismiss = { showPlaceDialog = false },
+        )
+    }
+    if (showWidgetPicker) {
+        WidgetPickerSheet(
+            onDismiss = { showWidgetPicker = false },
+            onPick = {
+                showWidgetPicker = false
+                addWidget(it)
+            },
+        )
     }
 }
 
@@ -599,6 +725,7 @@ private fun DefaultLauncherCard(onSetDefault: () -> Unit, onSystemSettings: () -
             TextButton(onClick = onSystemSettings) { Text("System settings") }
         }
     }
+
 }
 
 @Composable

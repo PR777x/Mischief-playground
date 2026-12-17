@@ -6,6 +6,8 @@ import com.mischief.launcher.data.AppRepository
 import com.mischief.launcher.data.IconLoader
 import com.mischief.launcher.data.LauncherPrefs
 import com.mischief.launcher.data.UsageRepository
+import com.mischief.launcher.data.WeatherRepository
+import com.mischief.launcher.data.WidgetSlot
 import com.mischief.launcher.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,10 @@ class LauncherApp : Application() {
         private set
     lateinit var updater: Updater
         private set
+    lateinit var weather: WeatherRepository
+        private set
+    lateinit var widgets: WidgetSlot
+        private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -35,6 +41,8 @@ class LauncherApp : Application() {
         icons = IconLoader(this, repository)
         usage = UsageRepository(this)
         updater = Updater(this)
+        weather = WeatherRepository(this)
+        widgets = WidgetSlot(this)
         // An installed or updated app may have a new icon: drop cached ones.
         scope.launch { repository.apps.drop(1).collect { icons.clear() } }
     }

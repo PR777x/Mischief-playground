@@ -29,6 +29,12 @@ enum class HomeLayout { ARC, COLUMN, ROW }
 enum class HAnchor { LEFT, CENTER, RIGHT }
 enum class VAnchor { TOP, CENTER, BOTTOM }
 
+/** Degrees in the weather line. AUTO follows the phone's region. */
+enum class TempUnit { AUTO, CELSIUS, FAHRENHEIT }
+
+/** [LauncherSettings.weatherLat] and [LauncherSettings.weatherLon] when no city is set. */
+const val NO_COORDINATE = 999f
+
 data class Folder(val id: String, val name: String, val apps: List<String>)
 
 data class LauncherSettings(
@@ -69,6 +75,17 @@ data class LauncherSettings(
     /** The user said "Not now" to the usage access card in the drawer. */
     val usagePromptDismissed: Boolean = false,
     val usageAccessAsked: Boolean = false,
+    // Weather and the daily summary under the clock
+    val showWeather: Boolean = false,
+    val tempUnit: TempUnit = TempUnit.AUTO,
+    /** A city the user typed; blank means the phone's location. */
+    val weatherPlace: String = "",
+    val weatherLat: Float = NO_COORDINATE,
+    val weatherLon: Float = NO_COORDINATE,
+    val showNextEvent: Boolean = false,
+    val showScreenTime: Boolean = false,
+    /** Height of the home-screen widget in dp; 0 uses the widget's own size. */
+    val widgetHeight: Float = 0f,
     // @@settings-end
 )
 
@@ -258,6 +275,14 @@ class LauncherPrefs(context: Context) {
             put("textScale", st.textScale.toDouble())
             put("showSuggestions", st.showSuggestions)
             put("usagePromptDismissed", st.usagePromptDismissed)
+            put("widgetHeight", st.widgetHeight.toDouble())
+            put("showScreenTime", st.showScreenTime)
+            put("showNextEvent", st.showNextEvent)
+            put("weatherLon", st.weatherLon.toDouble())
+            put("weatherLat", st.weatherLat.toDouble())
+            put("weatherPlace", st.weatherPlace)
+            put("tempUnit", st.tempUnit.name)
+            put("showWeather", st.showWeather)
             put("usageAccessAsked", st.usageAccessAsked)
         }
 
@@ -295,6 +320,14 @@ class LauncherPrefs(context: Context) {
                 textScale = float("textScale", d.textScale),
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
+                widgetHeight = float("widgetHeight", d.widgetHeight),
+                showScreenTime = bool("showScreenTime", d.showScreenTime),
+                showNextEvent = bool("showNextEvent", d.showNextEvent),
+                weatherLon = float("weatherLon", d.weatherLon),
+                weatherLat = float("weatherLat", d.weatherLat),
+                weatherPlace = o.optString("weatherPlace", d.weatherPlace),
+                tempUnit = enumOr(o.optString("tempUnit"), d.tempUnit),
+                showWeather = bool("showWeather", d.showWeather),
                 usageAccessAsked = bool("usageAccessAsked", d.usageAccessAsked),
             )
         }

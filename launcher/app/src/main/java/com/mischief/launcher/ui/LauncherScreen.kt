@@ -130,6 +130,11 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     var showRecent by remember { mutableStateOf(false) }
     var showUnused by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<DialogState?>(null) }
+    var showHomeMenu by remember { mutableStateOf(false) }
+    var showWidgetPicker by remember { mutableStateOf(false) }
+    var showWidgetMenu by remember { mutableStateOf(false) }
+    val widgetId by launcher.widgets.widgetId.collectAsState()
+    val addWidget = rememberWidgetAdder()
 
     fun closeOverlays() {
         appSheet = null
@@ -137,6 +142,9 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         folderMenuId = null
         showRecent = false
         showUnused = false
+        showHomeMenu = false
+        showWidgetMenu = false
+        showWidgetPicker = false
         dialog = null
     }
 
@@ -159,6 +167,11 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch { usageRepo.refresh() }
         scope.launch { updater.check() }
+        scope.launch { launcher.weather.refresh(prefs.state.value.settings) }
+    }
+    // A new city, unit or the switch itself: fetch at once.
+    LaunchedEffect(settings.showWeather, settings.weatherLat, settings.weatherLon, settings.tempUnit) {
+        launcher.weather.refresh(settings)
     }
     LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 1) usageRepo.refresh() }
     BackHandler {
@@ -221,7 +234,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                         }
                     },
                     onSwipeDown = { if (settings.swipeDownForNotifications) LauncherActions.expandNotifications(context) },
-                    onLongPressEmpty = { LauncherActions.openSettings(context) },
+                    onLongPressEmpty = { showHomeMenu = true },
+                    onWidgetLongPress = { showWidgetMenu = true },
                 )
             } else {
                 DrawerScreen(
@@ -333,6 +347,47 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             // The sheet stays open: an uninstalled app drops off the list by itself.
             onUninstall = { LauncherActions.uninstall(context, it.app) },
             onKeep = { prefs.keepApp(it.key) },
+        )
+    }
+
+    if (showHomeMenu) {
+        HomeMenuSheet(
+            hasWidget = launcher.widgets.info(widgetId) != null,
+            onDismiss = { showHomeMenu = false },
+            onAddWidget = {
+                showHomeMenu = false
+                showWidgetPicker = true
+            },
+            onSettings = {
+                showHomeMenu = false
+                LauncherActions.openSettings(context)
+            },
+        )
+    }
+
+    if (showWidgetPicker) {
+        WidgetPickerSheet(
+            onDismiss = { showWidgetPicker = false },
+            onPick = {
+                showWidgetPicker = false
+                addWidget(it)
+            },
+        )
+    }
+
+    if (showWidgetMenu) {
+        WidgetMenuSheet(
+            settings = settings,
+            onDismiss = { showWidgetMenu = false },
+            onHeight = { h -> prefs.updateSettings { it.copy(widgetHeight = h) } },
+            onChange = {
+                showWidgetMenu = false
+                showWidgetPicker = true
+            },
+            onRemove = {
+                showWidgetMenu = false
+                launcher.widgets.remove()
+            },
         )
     }
 

@@ -34,6 +34,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        launcherApp.widgets.dropIfGone()
+        launcherApp.widgets.startListening()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        launcherApp.widgets.stopListening()
+    }
+
+    @Deprecated("Widget setup screens report back through the old activity-result API.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!launcherApp.widgets.onActivityResult(requestCode, resultCode)) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN) homePresses.tryEmit(Unit)

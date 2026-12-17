@@ -30,6 +30,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +63,13 @@ import com.mischief.launcher.data.ClockFormat
 import com.mischief.launcher.data.HomeLayout
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.data.VAnchor
+import com.mischief.launcher.data.Agenda
+import com.mischief.launcher.data.durationLabel
+import com.mischief.launcher.data.eventLabel
+import com.mischief.launcher.data.pickNextEvent
+import com.mischief.launcher.launcherApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.mischief.launcher.notifications.AppNotification
 import com.mischief.launcher.util.LauncherActions
 import kotlinx.coroutines.delay
@@ -85,6 +94,7 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onSwipeDown: () -> Unit,
     onLongPressEmpty: () -> Unit,
+    onWidgetLongPress: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
@@ -115,6 +125,11 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp).align(settings.clockAlign.horizontal),
                         )
                     }
+                    HomeWidget(
+                        settings = settings,
+                        onLongPress = onWidgetLongPress,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
                     if (entries.isEmpty()) {
                         Text(
                             "Swipe up for all apps. Long-press one and pick \u201cAdd to home\u201d.",
@@ -201,11 +216,13 @@ fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifier, inter
     val locale = Locale.getDefault()
     val hours = remember(now, is24h) { SimpleDateFormat(if (is24h) "HH" else "h", locale).format(Date(now)) }
     val minutes = remember(now) { SimpleDateFormat("mm", locale).format(Date(now)) }
-    val info = remember(now, is24h, settings.showDate, settings.showBattery, settings.showAlarm) {
+    val weather by context.launcherApp.weather.weather.collectAsState()
+    val info = remember(now, is24h, settings.showDate, settings.showBattery, settings.showAlarm, settings.showWeather, weather) {
         buildList {
             if (settings.showDate) {
                 add(SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale).format(Date(now)))
             }
+            if (settings.showWeather) weather?.let { add(it.short) }
             if (settings.showBattery) {
                 val battery = context.getSystemService(BatteryManager::class.java)
                 val level = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
@@ -217,6 +234,23 @@ fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifier, inter
                 }
             }
         }.joinToString("  \u00b7  ")
+    }
+
+    // The daily summary: what's next on the calendar, and screen time so far today.
+    val summary by produceState("", now, is24h, settings.showNextEvent, settings.showScreenTime) {
+        value = withContext(Dispatchers.IO) {
+            buildList {
+                if (settings.showNextEvent) {
+                    val timeFormat = SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", locale)
+                    pickNextEvent(Agenda.upcoming(context, now), now)?.let { event ->
+                        add(eventLabel(event, now, { timeFormat.format(Date(it)) }))
+                    }
+                }
+                if (settings.showScreenTime) {
+                    context.launcherApp.usage.screenTimeToday(now)?.let { add(durationLabel(it) + " screen time") }
+                }
+            }.joinToString("  \u00b7  ")
+        }
     }
 
     val clockStyle = TextStyle(
@@ -258,6 +292,15 @@ fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifier, inter
                     info,
                     style = TextStyle(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, shadow = TextShadow),
                     modifier = calendar.padding(vertical = 4.dp),
+                )
+            }
+            if (summary.isNotEmpty()) {
+                Text(
+                    summary,
+                    style = TextStyle(color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, shadow = TextShadow),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = calendar,
                 )
             }
         }

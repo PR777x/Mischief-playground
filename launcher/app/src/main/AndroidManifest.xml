@@ -13,11 +13,19 @@
         tools:ignore="ProtectedPermissions" />
     <!-- Weather, and checking GitHub for launcher updates. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Weather where you are (rough location only), if you don't type a city. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- "Next event" under the clock. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Installing a launcher update you tapped "Install" on. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Android 11+ package visibility: which other apps the launcher may see. -->
     <queries>
+        <!-- Apps' home-screen widgets, for the widget picker. -->
+        <intent>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent>
         <!-- Keyboards, so the one you type with is never suggested for uninstalling. -->
         <intent>
             <action android:name="android.view.InputMethod" />

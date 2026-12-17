@@ -96,6 +96,30 @@ class UsageRepository(private val context: Context) {
         }.toMap()
     }
 
+    /** Screen time since midnight, not counting home screens; null without usage access. */
+    suspend fun screenTimeToday(now: Long = System.currentTimeMillis()): Long? = withContext(Dispatchers.IO) {
+        if (!_hasAccess.value) return@withContext null
+        runCatching {
+            val start = startOfDay(now)
+            val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(start, now)
+            val event = UsageEvents.Event()
+            val ticks = ArrayList<UsageTick>()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType == TICK_FOREGROUND || event.eventType == TICK_BACKGROUND || event.eventType == TICK_SCREEN_OFF) {
+                    ticks += UsageTick(event.packageName, event.eventType, event.timeStamp)
+                }
+            }
+            screenTime(ticks, start, now, homePackages())
+        }.onFailure { Log.w(TAG, "Couldn't read screen time", it) }.getOrNull()
+    }
+
+    private fun homePackages(): Set<String> {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return context.packageManager.queryIntentActivities(home, 0).mapTo(HashSet()) { it.activityInfo.packageName } +
+            context.packageName
+    }
+
     private fun read(now: Long): UsageSnapshot {
         val usm = context.getSystemService(UsageStatsManager::class.java)
         val recentStart = now - RECENT_DAYS * DAY
@@ -127,9 +151,7 @@ class UsageRepository(private val context: Context) {
     }
 
     private fun protectedPackages(): Set<String> = buildSet {
-        add(context.packageName)
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        context.packageManager.queryIntentActivities(home, 0).forEach { add(it.activityInfo.packageName) }
+        addAll(homePackages())
         context.getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.forEach { add(it.packageName) }
         runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()?.let(::add)
         runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()?.let(::add)
