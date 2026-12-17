@@ -35,6 +35,13 @@ enum class DrawerView { AZ, CATEGORIES }
 /** Days for the focus schedule, as bits: Monday is bit 0 ... Sunday bit 6. */
 const val WEEKDAYS = 0b0011111
 const val EVERY_DAY = 0b1111111
+const val WEEKENDS = 0b1100000
+
+/**
+ * One stretch of the focus schedule: [start] to [end] (minutes after midnight) on [days].
+ * A stretch that ends at or before it starts runs past midnight and belongs to the day it starts.
+ */
+data class FocusWindow(val days: Int = WEEKDAYS, val start: Int = 9 * 60, val end: Int = 17 * 60)
 
 /** [LauncherSettings.focusUntil] when focus mode stays on until turned off. */
 const val FOCUS_FOREVER = -1L
@@ -102,16 +109,14 @@ data class LauncherSettings(
     // Focus mode: distracting apps (in [LauncherState.focusApps]) step out of the way.
     /** On by hand: 0 off, [FOCUS_FOREVER] until turned off, else until that time. */
     val focusUntil: Long = 0L,
-    /** On by itself between [focusStart] and [focusEnd] (minutes after midnight) on [focusDays]. */
+    /** On by itself during any of [focusWindows]. */
     val focusScheduled: Boolean = false,
-    val focusStart: Int = 9 * 60,
-    val focusEnd: Int = 17 * 60,
-    val focusDays: Int = WEEKDAYS,
+    val focusWindows: List<FocusWindow> = listOf(FocusWindow()),
     /** Turned off by hand during a scheduled stretch: stays off until then. */
     val focusSkipUntil: Long = 0L,
     val doubleTapToLock: Boolean = false,
-    /** Shrink row/column icons a little when they wouldn't all fit, instead of cutting one off. */
-    val fitIcons: Boolean = true,
+    /** Whether the home search button opens the drawer ready to type, or just opens it. */
+    val searchButtonTypes: Boolean = true,
     /** Background opacity of the home search button (0 = just the magnifier). */
     val homeSearchAlpha: Float = 0.16f,
     /** Background opacity of the drawer's search bar. */
@@ -274,7 +279,7 @@ class LauncherPrefs(context: Context) {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "LauncherPrefs"
         const val KEY = "state"
 
@@ -327,13 +332,13 @@ class LauncherPrefs(context: Context) {
             put("showSuggestions", st.showSuggestions)
             put("usagePromptDismissed", st.usagePromptDismissed)
             put("doubleTapToLock", st.doubleTapToLock)
-            put("fitIcons", st.fitIcons)
+            put("searchButtonTypes", st.searchButtonTypes)
             put("homeSearchAlpha", st.homeSearchAlpha.toDouble())
             put("drawerSearchAlpha", st.drawerSearchAlpha.toDouble())
             put("focusSkipUntil", st.focusSkipUntil)
-            put("focusDays", st.focusDays)
-            put("focusEnd", st.focusEnd)
-            put("focusStart", st.focusStart)
+            put("focusWindows", JSONArray().apply {
+                st.focusWindows.forEach { w -> put(JSONObject().put("days", w.days).put("start", w.start).put("end", w.end)) }
+            })
             put("focusScheduled", st.focusScheduled)
             put("focusUntil", st.focusUntil)
             put("timeAwareSuggestions", st.timeAwareSuggestions)
@@ -384,13 +389,20 @@ class LauncherPrefs(context: Context) {
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
                 doubleTapToLock = bool("doubleTapToLock", d.doubleTapToLock),
-                fitIcons = bool("fitIcons", d.fitIcons),
+                searchButtonTypes = bool("searchButtonTypes", d.searchButtonTypes),
                 homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha),
                 drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha),
                 focusSkipUntil = o.optLong("focusSkipUntil", d.focusSkipUntil),
-                focusDays = o.optInt("focusDays", d.focusDays),
-                focusEnd = o.optInt("focusEnd", d.focusEnd),
-                focusStart = o.optInt("focusStart", d.focusStart),
+                focusWindows = o.optJSONArray("focusWindows")?.let { a ->
+                    (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }.map { w ->
+                        FocusWindow(w.optInt("days", WEEKDAYS), w.optInt("start", 9 * 60), w.optInt("end", 17 * 60))
+                    }
+                } ?: if (o.has("focusStart")) {
+                    // Backups and settings from before several windows: one window.
+                    listOf(FocusWindow(o.optInt("focusDays", WEEKDAYS), o.optInt("focusStart", 9 * 60), o.optInt("focusEnd", 17 * 60)))
+                } else {
+                    d.focusWindows
+                },
                 focusScheduled = bool("focusScheduled", d.focusScheduled),
                 focusUntil = o.optLong("focusUntil", d.focusUntil),
                 timeAwareSuggestions = bool("timeAwareSuggestions", d.timeAwareSuggestions),

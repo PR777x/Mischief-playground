@@ -283,7 +283,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onSearchClick = {
                         scope.launch {
                             pagerState.animateScrollToPage(1)
-                            searchFocusToken++
+                            if (settings.searchButtonTypes) searchFocusToken++
                         }
                     },
                     onSwipeDown = { if (settings.swipeDownForNotifications) LauncherActions.expandNotifications(context) },

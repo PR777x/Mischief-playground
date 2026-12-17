@@ -1,5 +1,21 @@
 package com.mischief.launcher.ui.settings
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.filled.Delete
+import kotlin.math.min
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.activity.compose.BackHandler
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.ui.ArrangeHomeSheet
@@ -12,7 +28,10 @@ import android.app.TimePickerDialog
 import android.text.format.DateFormat
 import com.mischief.launcher.data.DrawerView
 import com.mischief.launcher.data.FOCUS_FOREVER
-import com.mischief.launcher.data.focusDaysLabel
+import com.mischief.launcher.data.FocusWindow
+import com.mischief.launcher.data.scheduleLabel
+import com.mischief.launcher.data.WEEKENDS
+import com.mischief.launcher.data.EVERY_DAY
 import com.mischief.launcher.data.focusTurnedOff
 import com.mischief.launcher.data.isFocusActive
 import com.mischief.launcher.data.minutesLabel
@@ -222,20 +241,27 @@ fun SettingsScreen(onBack: () -> Unit) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     }
 
+    // Settings are grouped into pages off one short menu, so related options sit together.
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    BackHandler(enabled = page != null) { page = null }
+    val listState = remember(page) { LazyListState() }
+
     Scaffold(
         containerColor = Color.Black,
         topBar = {
             TopAppBar(
-                title = { Text("Customize") },
+                title = { Text(page?.title ?: "Customize") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = { if (page != null) page = null else onBack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black),
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            if (!isDefault) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+            if (!isDefault && page == null) {
                 item {
                     DefaultLauncherCard(
                         onSetDefault = {
@@ -250,12 +276,34 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            pendingUpdate?.let { info ->
+            pendingUpdate?.takeIf { page == null || page == SettingsPage.SYSTEM }?.let { info ->
                 item { UpdateCard(info, updateStatus) { installUpdate(info) } }
             }
 
-            stickyHeader { LivePreview(s, previewApps) }
-
+            when (page) {
+                null -> {
+                    item { LivePreview(s, previewApps) }
+                    item { MenuRow(Icons.Default.Star, "Look", "Theme, wallpapers, accent color, icons, clock") { page = SettingsPage.LOOK } }
+                    item { MenuRow(Icons.Default.Home, "Home screen", "Arc, column or row, icon size, search button, widget, gestures") { page = SettingsPage.HOME } }
+                    item { MenuRow(Icons.Default.DateRange, "Under the clock", "Weather, next event, screen time") { page = SettingsPage.TODAY } }
+                    item { MenuRow(Icons.Default.Search, "App drawer & search", "Keyboard, search bar, list style, suggestions") { page = SettingsPage.DRAWER } }
+                    item {
+                        MenuRow(
+                            Icons.Default.Lock,
+                            "Focus mode",
+                            when {
+                                focusActive -> "On now"
+                                s.focusScheduled && s.focusWindows.isNotEmpty() -> "${s.focusWindows.size} schedule${if (s.focusWindows.size == 1) "" else "s"}"
+                                else -> "Hide distracting apps, now or on a schedule"
+                            },
+                        ) { page = SettingsPage.FOCUS }
+                    }
+                    item { MenuRow(Icons.Default.Notifications, "Notifications & hidden apps", "Dots on icons, newest notification, apps you've hidden") { page = SettingsPage.NOTIFICATIONS } }
+                    item { MenuRow(Icons.Default.Settings, "Home app, backup & updates", "Switch launchers, save or restore your setup, version $version") { page = SettingsPage.SYSTEM } }
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.LOOK -> {
+                    stickyHeader { LivePreview(s, previewApps) }
             // ---- Theme
             item { SectionHeader("Theme") }
             item {
@@ -307,24 +355,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }) { v -> update { it.copy(iconShape = v) } }
             }
-            item { SliderRow("Size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
-            if (s.homeLayout != HomeLayout.ARC) {
-                item {
-                    SizeLocks(
-                        homeCount = state.home.size,
-                        hasSearch = s.showSearchButton,
-                        vertical = s.homeLayout == HomeLayout.COLUMN,
-                        current = s.iconSize,
-                    ) { v -> update { it.copy(iconSize = v) } }
-                }
-                item {
-                    SwitchRow(
-                        "Fit to screen",
-                        "Shrinks icons a little when they wouldn't all fit, so none get cut off at the edge",
-                        s.fitIcons,
-                    ) { v -> update { it.copy(fitIcons = v) } }
-                }
-            }
             item { SwitchRow("Glow", "A soft halo in the accent color", s.iconGlow) { v -> update { it.copy(iconGlow = v) } } }
 
             // ---- Clock
@@ -361,6 +391,119 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { SwitchRow("Battery", null, s.showBattery) { v -> update { it.copy(showBattery = v) } } }
             item { SwitchRow("Next alarm", "When one is set within a day", s.showAlarm) { v -> update { it.copy(showAlarm = v) } } }
 
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.HOME -> {
+                    stickyHeader { LivePreview(s, previewApps) }
+            // ---- Home
+            item { SectionHeader("Home layout") }
+            item {
+                ChoiceRow("Layout", HomeLayout.entries, s.homeLayout, {
+                    when (it) {
+                        HomeLayout.ARC -> "Arc"
+                        HomeLayout.COLUMN -> "Column"
+                        HomeLayout.ROW -> "Row"
+                    }
+                }) { v ->
+                    update {
+                        // The arc only goes in a corner: move a centered position to the nearest one.
+                        if (v == HomeLayout.ARC) {
+                            it.copy(
+                                homeLayout = v,
+                                appsH = if (it.appsH == HAnchor.CENTER) HAnchor.RIGHT else it.appsH,
+                                appsV = if (it.appsV == VAnchor.CENTER) VAnchor.BOTTOM else it.appsV,
+                            )
+                        } else {
+                            it.copy(homeLayout = v)
+                        }
+                    }
+                }
+            }
+            item {
+                PositionPicker(s.homeLayout, s.appsH, s.appsV) { h, v -> update { it.copy(appsH = h, appsV = v) } }
+            }
+            item { SliderRow("Icon size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
+            if (s.homeLayout != HomeLayout.ARC) {
+                item {
+                    IconSizeGuide(
+                        homeCount = state.home.size,
+                        hasSearch = s.showSearchButton,
+                        vertical = s.homeLayout == HomeLayout.COLUMN,
+                        current = s.iconSize,
+                    ) { v -> update { it.copy(iconSize = v) } }
+                }
+            }
+            if (s.homeLayout == HomeLayout.ARC) {
+                item { SliderRow("Arc size", s.arcSize, 0.55f..0.95f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(arcSize = v) } } }
+                item { SwitchRow("Arc line", "The thin guide line and scroll marker", s.arcTrack) { v -> update { it.copy(arcTrack = v) } } }
+            }
+            item {
+                SwitchRow(
+                    "Search button",
+                    if (s.homeLayout == HomeLayout.ARC) "In the corner the arc wraps around" else "At the end of the ${if (s.homeLayout == HomeLayout.COLUMN) "column" else "row"}",
+                    s.showSearchButton,
+                ) { v -> update { it.copy(showSearchButton = v) } }
+            }
+            if (s.showSearchButton) {
+                item {
+                    SliderRow("Search button background", s.homeSearchAlpha, 0f..1f, { opacityLabel(it) }) { v ->
+                        update { it.copy(homeSearchAlpha = v) }
+                    }
+                }
+                item {
+                    SwitchRow(
+                        "Search button starts typing",
+                        if (s.searchButtonTypes) "Opens the drawer with the keyboard up" else "Just opens the drawer, no keyboard",
+                        s.searchButtonTypes,
+                    ) { v -> update { it.copy(searchButtonTypes = v) } }
+                }
+            }
+            item { SwitchRow("Swipe down for notifications", null, s.swipeDownForNotifications) { v -> update { it.copy(swipeDownForNotifications = v) } } }
+            item { ClickRow("Arrange home", "Drag your home apps and folders into order") { showArrange = true } }
+            if (LockService.supported) {
+                item {
+                    SwitchRow(
+                        "Double-tap to lock",
+                        when {
+                            !s.doubleTapToLock -> "Double-tap an empty spot on home to turn the screen off"
+                            lockEnabled -> "On. Double-tap an empty spot on home."
+                            else -> "One more step: turn on \u201cMischief Launcher: double-tap to lock\u201d in Accessibility settings. Tap here."
+                        },
+                        s.doubleTapToLock,
+                    ) { v ->
+                        update { it.copy(doubleTapToLock = v) }
+                        if (v && !lockEnabled) LockService.openSettings(context)
+                    }
+                }
+                if (s.doubleTapToLock && !lockEnabled) {
+                    item { ClickRow("Open Accessibility settings", "Under Installed apps or Downloaded apps") { LockService.openSettings(context) } }
+                    item { RestrictedSettingsRow { LauncherActions.openOwnAppInfo(context) } }
+                }
+            }
+
+            // ---- Widget
+            item { SectionHeader("Widget") }
+            item {
+                ClickRow(
+                    if (widgetInfo != null) "Change widget" else "Add a widget",
+                    widgetInfo?.let { "Showing: ${it.loadLabel(context.packageManager)}" }
+                        ?: "One widget under the clock. You can also long-press the home screen.",
+                ) { showWidgetPicker = true }
+            }
+            if (widgetInfo != null) {
+                item {
+                    val density = LocalDensity.current.density
+                    SliderRow("Widget height", widgetHeightDp(s, widgetInfo, density), MIN_WIDGET_HEIGHT..MAX_WIDGET_HEIGHT, { "${it.toInt()} dp" }) { v ->
+                        update { it.copy(widgetHeight = v) }
+                    }
+                }
+                item { ClickRow("Remove widget", null) { launcher.widgets.remove() } }
+            }
+
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.TODAY -> {
+                    stickyHeader { LivePreview(s, previewApps) }
             // ---- Weather and today
             item { SectionHeader("Weather & today") }
             item {
@@ -408,93 +551,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            // ---- Home
-            item { SectionHeader("Home layout") }
-            item {
-                ChoiceRow("Layout", HomeLayout.entries, s.homeLayout, {
-                    when (it) {
-                        HomeLayout.ARC -> "Arc"
-                        HomeLayout.COLUMN -> "Column"
-                        HomeLayout.ROW -> "Row"
-                    }
-                }) { v ->
-                    update {
-                        // The arc only goes in a corner: move a centered position to the nearest one.
-                        if (v == HomeLayout.ARC) {
-                            it.copy(
-                                homeLayout = v,
-                                appsH = if (it.appsH == HAnchor.CENTER) HAnchor.RIGHT else it.appsH,
-                                appsV = if (it.appsV == VAnchor.CENTER) VAnchor.BOTTOM else it.appsV,
-                            )
-                        } else {
-                            it.copy(homeLayout = v)
-                        }
-                    }
+                    item { Spacer(Modifier.height(24.dp)) }
                 }
-            }
-            item {
-                PositionPicker(s.homeLayout, s.appsH, s.appsV) { h, v -> update { it.copy(appsH = h, appsV = v) } }
-            }
-            if (s.homeLayout == HomeLayout.ARC) {
-                item { SliderRow("Arc size", s.arcSize, 0.55f..0.95f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(arcSize = v) } } }
-                item { SwitchRow("Arc line", "The thin guide line and scroll marker", s.arcTrack) { v -> update { it.copy(arcTrack = v) } } }
-            }
-            item {
-                SwitchRow(
-                    "Search button",
-                    if (s.homeLayout == HomeLayout.ARC) "In the corner the arc wraps around" else "At the end of the ${if (s.homeLayout == HomeLayout.COLUMN) "column" else "row"}",
-                    s.showSearchButton,
-                ) { v -> update { it.copy(showSearchButton = v) } }
-            }
-            if (s.showSearchButton) {
-                item {
-                    SliderRow("Search button background", s.homeSearchAlpha, 0f..1f, { opacityLabel(it) }) { v ->
-                        update { it.copy(homeSearchAlpha = v) }
-                    }
-                }
-            }
-            item { SwitchRow("Swipe down for notifications", null, s.swipeDownForNotifications) { v -> update { it.copy(swipeDownForNotifications = v) } } }
-            item { ClickRow("Arrange home", "Drag your home apps and folders into order") { showArrange = true } }
-            if (LockService.supported) {
-                item {
-                    SwitchRow(
-                        "Double-tap to lock",
-                        when {
-                            !s.doubleTapToLock -> "Double-tap an empty spot on home to turn the screen off"
-                            lockEnabled -> "On. Double-tap an empty spot on home."
-                            else -> "One more step: turn on \u201cMischief Launcher: double-tap to lock\u201d in Accessibility settings. Tap here."
-                        },
-                        s.doubleTapToLock,
-                    ) { v ->
-                        update { it.copy(doubleTapToLock = v) }
-                        if (v && !lockEnabled) LockService.openSettings(context)
-                    }
-                }
-                if (s.doubleTapToLock && !lockEnabled) {
-                    item { ClickRow("Open Accessibility settings", "Under Installed apps or Downloaded apps") { LockService.openSettings(context) } }
-                    item { RestrictedSettingsRow { LauncherActions.openOwnAppInfo(context) } }
-                }
-            }
-
-            // ---- Widget
-            item { SectionHeader("Widget") }
-            item {
-                ClickRow(
-                    if (widgetInfo != null) "Change widget" else "Add a widget",
-                    widgetInfo?.let { "Showing: ${it.loadLabel(context.packageManager)}" }
-                        ?: "One widget under the clock. You can also long-press the home screen.",
-                ) { showWidgetPicker = true }
-            }
-            if (widgetInfo != null) {
-                item {
-                    val density = LocalDensity.current.density
-                    SliderRow("Widget height", widgetHeightDp(s, widgetInfo, density), MIN_WIDGET_HEIGHT..MAX_WIDGET_HEIGHT, { "${it.toInt()} dp" }) { v ->
-                        update { it.copy(widgetHeight = v) }
-                    }
-                }
-                item { ClickRow("Remove widget", null) { launcher.widgets.remove() } }
-            }
-
+                SettingsPage.DRAWER -> {
             // ---- Drawer
             item { SectionHeader("App drawer") }
             item { SwitchRow("Open the keyboard right away", "Swipe up and start typing", s.openKeyboardInDrawer) { v -> update { it.copy(openKeyboardInDrawer = v) } } }
@@ -549,6 +608,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.FOCUS -> {
             // ---- Focus mode
             item { SectionHeader("Focus mode") }
             item {
@@ -571,25 +633,58 @@ fun SettingsScreen(onBack: () -> Unit) {
             item {
                 SwitchRow(
                     "On a schedule",
-                    if (s.focusScheduled) "${minutesLabel(s.focusStart, is24h)} \u2013 ${minutesLabel(s.focusEnd, is24h)}, ${focusDaysLabel(s.focusDays)}"
+                    if (s.focusScheduled) scheduleLabel(s.focusWindows, is24h)
                     else "Turn on by itself, e.g. during work hours",
                     s.focusScheduled,
-                ) { v -> update { it.copy(focusScheduled = v, focusSkipUntil = 0L) } }
+                ) { v ->
+                    update { it.copy(focusScheduled = v, focusSkipUntil = 0L, focusWindows = it.focusWindows.ifEmpty { listOf(FocusWindow()) }) }
+                }
             }
             if (s.focusScheduled) {
                 item {
-                    ClickRow("Starts", minutesLabel(s.focusStart, is24h)) {
-                        TimePickerDialog(context, { _, h, m -> update { it.copy(focusStart = h * 60 + m) } }, s.focusStart / 60, s.focusStart % 60, is24h).show()
+                    Text(
+                        "Add as many times as you like: different hours on different days, or more than one stretch in a day.",
+                        color = Subtle,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                }
+                s.focusWindows.forEachIndexed { index, w ->
+                    item(key = "focus-window-$index") {
+                        fun change(f: (FocusWindow) -> FocusWindow) = update { st ->
+                            st.copy(focusWindows = st.focusWindows.mapIndexed { i, x -> if (i == index) f(x) else x })
+                        }
+                        FocusWindowCard(
+                            window = w,
+                            is24h = is24h,
+                            onStart = {
+                                TimePickerDialog(context, { _, h, m -> change { it.copy(start = h * 60 + m) } }, w.start / 60, w.start % 60, is24h).show()
+                            },
+                            onEnd = {
+                                TimePickerDialog(context, { _, h, m -> change { it.copy(end = h * 60 + m) } }, w.end / 60, w.end % 60, is24h).show()
+                            },
+                            onDays = { d -> change { it.copy(days = d) } },
+                            onRemove = if (s.focusWindows.size > 1) ({
+                                update { st -> st.copy(focusWindows = st.focusWindows.filterIndexed { i, _ -> i != index }) }
+                            }) else null,
+                        )
                     }
                 }
                 item {
-                    ClickRow("Ends", minutesLabel(s.focusEnd, is24h) + if (s.focusEnd <= s.focusStart) " (next day)" else "") {
-                        TimePickerDialog(context, { _, h, m -> update { it.copy(focusEnd = h * 60 + m) } }, s.focusEnd / 60, s.focusEnd % 60, is24h).show()
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        TextButton(onClick = {
+                            update { it.copy(focusWindows = it.focusWindows + FocusWindow(WEEKENDS, 10 * 60, 12 * 60)) }
+                        }) { Text("+ Add a time") }
+                        TextButton(onClick = {
+                            update { it.copy(focusWindows = it.focusWindows + FocusWindow(EVERY_DAY, 22 * 60, 7 * 60)) }
+                        }) { Text("+ Add bedtime") }
                     }
                 }
-                item { FocusDaysRow(s.focusDays) { v -> update { it.copy(focusDays = v) } } }
             }
 
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.NOTIFICATIONS -> {
             // ---- Notifications
             item { SectionHeader("Notifications") }
             if (!notificationAccess) {
@@ -624,6 +719,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+                SettingsPage.SYSTEM -> {
             // ---- Home app
             item { SectionHeader("Home app") }
             item {
@@ -671,6 +769,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     color = Subtle,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
                 )
+            }
+                }
             }
         }
     }
@@ -893,15 +993,63 @@ private fun DefaultLauncherCard(onSetDefault: () -> Unit, onSystemSettings: () -
 
 /** Seven day chips, Monday first. */
 @OptIn(ExperimentalLayoutApi::class)
+/** One stretch of the focus schedule: its times, its days, and a way to remove it. */
 @Composable
-private fun FocusDaysRow(days: Int, onChange: (Int) -> Unit) {
+private fun FocusWindowCard(
+    window: FocusWindow,
+    is24h: Boolean,
+    onStart: () -> Unit,
+    onEnd: () -> Unit,
+    onDays: (Int) -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .background(Color(0xFF151515), RoundedCornerShape(18.dp))
+            .padding(vertical = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(onClick = onStart).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Starts", color = Subtle, fontSize = 13.sp)
+                Text(minutesLabel(window.start, is24h), color = Color.White, fontSize = 20.sp)
+            }
+            Column(Modifier.weight(1f).clickable(onClick = onEnd).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(if (window.end <= window.start) "Ends (next day)" else "Ends", color = Subtle, fontSize = 13.sp)
+                Text(minutesLabel(window.end, is24h), color = Color.White, fontSize = 20.sp)
+            }
+            if (onRemove != null) {
+                IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, contentDescription = "Remove this time", tint = Subtle) }
+            }
+        }
+        DayToggles(window.days, onDays)
+    }
+}
+
+/** Seven round day buttons on one line, Monday first. */
+@Composable
+private fun DayToggles(days: Int, onChange: (Int) -> Unit) {
     val names = listOf("M", "T", "W", "T", "F", "S", "S")
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text("Days", color = Color.White, fontSize = 16.sp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-            names.forEachIndexed { i, name ->
-                val bit = 1 shl i
-                FilterChip(selected = days and bit != 0, onClick = { onChange(days xor bit) }, label = { Text(name) })
+    val full = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        names.forEachIndexed { i, name ->
+            val bit = 1 shl i
+            val on = days and bit != 0
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .background(if (on) accent else Color.Transparent, CircleShape)
+                    .border(1.dp, if (on) accent else Color.White.copy(alpha = 0.3f), CircleShape)
+                    .clickable { onChange(days xor bit) }
+                    .semantics { contentDescription = full[i] + if (on) ", on" else ", off" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(name, color = if (on) MaterialTheme.colorScheme.onPrimary else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -964,33 +1112,88 @@ private fun opacityLabel(alpha: Float): String = when {
     else -> "${(alpha * 100).roundToInt()}%"
 }
 
+/** The groups of settings, each on its own page. */
+private enum class SettingsPage(val title: String) {
+    LOOK("Look"),
+    HOME("Home screen"),
+    TODAY("Under the clock"),
+    DRAWER("App drawer & search"),
+    FOCUS("Focus mode"),
+    NOTIFICATIONS("Notifications & hidden apps"),
+    SYSTEM("Home app, backup & updates"),
+}
+
+@Composable
+private fun MenuRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 17.sp)
+            Text(subtitle, color = Subtle, fontSize = 13.sp, maxLines = 2)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Subtle)
+    }
+}
+
 /**
- * Icon sizes that fit every home app in the row or column without scrolling or clipping,
- * measured from the home screen itself, plus room for one or two more apps.
+ * Under the icon size: how many icons fit in one row or column at that size, what your
+ * home apps actually show at, and sizes at which they (and one or two more) fit cleanly.
+ * Measured from the home screen itself.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SizeLocks(homeCount: Int, hasSearch: Boolean, vertical: Boolean, current: Float, onPick: (Float) -> Unit) {
+private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean, current: Float, onPick: (Float) -> Unit) {
     val configuration = LocalConfiguration.current
-    // Before home has been drawn once, estimate from the screen (row: width less margins).
     val measured = if (vertical) HomeArea.columnLength else HomeArea.rowLength
     val available = when {
-        measured > 0f -> measured
+        vertical && measured > 0f -> measured
         vertical -> configuration.screenHeightDp * 0.55f
+        measured > 0f -> min(measured, configuration.screenWidthDp - 20f)
         else -> configuration.screenWidthDp - 20f
     }
+    val line = if (vertical) "column" else "row"
+    val fitAtCurrent = IconFit.wholeIcons(hasSearch, available, current)
+    val shown = IconFit.fitSize(homeCount, hasSearch, available, current)
     val options = IconFit.suggestions(homeCount, hasSearch, available)
-    if (options.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
-        Text("Sizes that fit", color = Color.White, fontSize = 16.sp)
-        Text("Every icon shows in full, with no scrolling", color = Subtle, fontSize = 13.sp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            options.forEach { (count, size) ->
-                FilterChip(
-                    selected = current.roundToInt() == size.roundToInt(),
-                    onClick = { onPick(size) },
-                    label = { Text("$count apps \u00b7 ${size.roundToInt()} dp") },
-                )
+        Text(
+            "At ${current.roundToInt()} dp, $fitAtCurrent icon${if (fitAtCurrent == 1) "" else "s"} fit in one $line" +
+                if (hasSearch) " next to search." else ".",
+            color = Color.White,
+            fontSize = 14.sp,
+        )
+        Text(
+            when {
+                homeCount == 0 -> "Add apps to home to see how they fit."
+                shown < current - 0.5f -> "You have $homeCount, so they show at ${shown.roundToInt()} dp to fit without cutting any off."
+                else -> "All $homeCount of your home apps fit."
+            },
+            color = Subtle,
+            fontSize = 13.sp,
+        )
+        if (options.isNotEmpty()) {
+            Text("Sizes that fit cleanly", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
+                options.forEach { (count, size) ->
+                    FilterChip(
+                        selected = current.roundToInt() == size.roundToInt(),
+                        onClick = { onPick(size) },
+                        label = {
+                            Text(
+                                (if (count == homeCount) "Your $count" else "Room for $count") + " \u00b7 ${size.roundToInt()} dp",
+                            )
+                        },
+                    )
+                }
             }
         }
     }

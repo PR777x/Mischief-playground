@@ -28,6 +28,10 @@ Kotlin + Jetpack Compose, no third-party libraries. Android 8.0+ (API 26).
 |---|---|---|---|
 | ![](docs/wallpaper-sheet.png) | ![](docs/settings-theme.png) | ![](docs/settings-icons.png) | ![](docs/row-fit.png) |
 
+| Settings menu | Focus schedule |
+|---|---|
+| ![](docs/settings.png) | ![](docs/settings-focus.png) |
+
 *These previews are rendered off-device with stand-in icons. On your phone you see your
 real apps' icons.*
 
@@ -43,9 +47,10 @@ real apps' icons.*
   - **Row**: a single line of icons across the top, middle or bottom, aligned left,
     center or right.
 - Columns and rows only take the room their icons need, so the rest of the wallpaper stays
-  clear. **Fit to screen** (on by default) shrinks the icons a little when they wouldn't
-  all fit, so none get cut off at the edge. With more apps than fit even then, they scroll
-  in a window that only ever shows whole icons, and the search button stays put at the end.
+  clear. Icons always fit the screen: your chosen size is the largest they get, and they
+  shrink a little when that many wouldn't fit in one line, wherever the row or column sits.
+  With more apps than fit even at the smallest size, they scroll in a window that only
+  ever shows whole icons, and the search button stays put at the end.
 - Swipe up anywhere on home for the app drawer. A slow pull opens it once you're a
   quarter of the way up; a quick short flick opens it right away. Small or slow nudges
   don't, so it won't open by accident.
@@ -110,8 +115,11 @@ On the home screen a folder shows as a little grid of its first four icons.
 
 ## Customize
 
-Long-press the home screen, or open **Mischief Launcher** from the app drawer.
-A live preview at the top shows each change as you make it.
+Long-press the home screen, or open **Mischief Launcher** from the app drawer. Settings
+open on a short menu: **Look**, **Home screen**, **Under the clock**, **App drawer &
+search**, **Focus mode**, **Notifications & hidden apps**, and **Home app, backup &
+updates**. Each opens its own page, and the look and home pages keep a live preview pinned
+at the top.
 
 - **Themes**: 15 one-tap presets that set color, icon look and clock font together:
   Ember, Carnival, Neon, Midnight, Mono, Crimson, Abyss, Synthwave, Phantom, Toxic,
@@ -124,11 +132,13 @@ A live preview at the top shows each change as you make it.
 - **Accent color**: 11 swatches, or "From wallpaper". Tints the search button, arc,
   notification dots, letter strip and settings.
 - **Icons**: color (monochrome, accent tint, original), shape (bare, circle, squircle,
-  outline), size, and an optional glow in the accent color. For a column or row,
-  **Sizes that fit** suggests sizes at which all your home apps (and one or two more)
-  show in full, and **Fit to screen** keeps any size from cutting icons off.
+  outline), and an optional glow in the accent color.
+- **Icon size** (under Home screen, next to the layout): says how many icons fit in one
+  row or column at that size, what size your home apps actually show at, and offers
+  **sizes that fit cleanly** for your apps and for one or two more.
 - **Search**: how see-through the home search button and the drawer's search bar are,
-  from clear to solid.
+  from clear to solid, and whether the home search button starts typing or just opens
+  the drawer.
 - **Clock**: 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
   (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines.
 - **Weather & today**: weather on or off, the place, units, next event, screen time.
@@ -139,7 +149,8 @@ A live preview at the top shows each change as you make it.
 - **App drawer**: A–Z or by category, keyboard on open, letter strip, text size.
 - **Suggestions**: on or off, time of day, usage access, and bringing back apps you
   dismissed or kept.
-- **Focus mode**: on now, distracting apps, schedule (start, end, days).
+- **Focus mode**: on now, distracting apps, and a schedule of as many times as you like:
+  different hours on different days, two stretches in one day, or an overnight bedtime.
 - **Home app**: **Switch home app** opens Android's home app picker, to go back to
   Niagara or your phone's own launcher.
 - **Notifications** and **hidden apps**.

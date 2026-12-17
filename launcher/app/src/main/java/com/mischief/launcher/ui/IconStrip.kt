@@ -2,6 +2,7 @@ package com.mischief.launcher.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -86,7 +86,7 @@ fun IconStrip(
         Column(modifier.padding(halo), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(
                 (if (scrolls) Modifier.height(window) else Modifier.weight(1f, fill = false))
-                    .verticalScroll(rememberScrollState()).padding(horizontal = halo, vertical = halo),
+                    .verticalScroll(remember(entries.size, iconSize) { ScrollState(0) }).padding(horizontal = halo, vertical = halo),
                 verticalArrangement = Arrangement.spacedBy(gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { apps() }
@@ -103,7 +103,7 @@ fun IconStrip(
             }
             Row(
                 (if (scrolls) Modifier.width(window) else Modifier.weight(1f, fill = false))
-                    .horizontalScroll(rememberScrollState()).padding(horizontal = halo, vertical = halo),
+                    .horizontalScroll(remember(entries.size, iconSize) { ScrollState(0) }).padding(horizontal = halo, vertical = halo),
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) { apps() }

@@ -64,6 +64,8 @@ import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFormat
 import com.mischief.launcher.data.HomeLayout
 import com.mischief.launcher.data.IconFit
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlin.math.min
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.data.VAnchor
 import com.mischief.launcher.data.Agenda
@@ -188,10 +190,14 @@ fun HomeScreen(
                     )
                     HomeLayout.COLUMN, HomeLayout.ROW -> BoxWithConstraints(appsArea.padding(horizontal = 10.dp, vertical = 6.dp)) {
                         val vertical = settings.homeLayout == HomeLayout.COLUMN
-                        val available = if (vertical) maxHeight.value else maxWidth.value
+                        // The space the strip measured, never more than the screen itself allows.
+                        val screen = LocalConfiguration.current
+                        val available = if (vertical) maxHeight.value
+                        else min(maxWidth.value, screen.screenWidthDp - 20f)
                         SideEffect { if (vertical) HomeArea.columnLength = available else HomeArea.rowLength = available }
                         val requested = settings.iconSize
-                        val icon = if (settings.fitIcons) IconFit.fitSize(entries.size, search != null, available, requested) else requested
+                        // Always fit: the chosen size is the largest icons get, never wider than the screen.
+                        val icon = IconFit.fitSize(entries.size, search != null, available, requested)
                         // Still too many at the smallest size: scroll, but show only whole icons.
                         val visible = IconFit.wholeIcons(search != null, available, icon)
                         IconStrip(

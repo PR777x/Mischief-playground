@@ -36,7 +36,7 @@ class FocusAndCategoriesTest {
 
     @Test
     fun `work-hours schedule covers weekdays only`() {
-        val s = LauncherSettings(focusScheduled = true, focusStart = 9 * 60, focusEnd = 17 * 60, focusDays = WEEKDAYS)
+        val s = LauncherSettings(focusScheduled = true, focusWindows = listOf(FocusWindow(WEEKDAYS, 9 * 60, 17 * 60)))
         assertTrue(isFocusActive(s, at(0, 9), utc))
         assertTrue(isFocusActive(s, at(0, 16, 59), utc))
         assertFalse(isFocusActive(s, at(0, 17), utc))
@@ -49,7 +49,7 @@ class FocusAndCategoriesTest {
     @Test
     fun `overnight schedule belongs to the day it starts`() {
         // 22:00 to 07:00, Thursdays only.
-        val s = LauncherSettings(focusScheduled = true, focusStart = 22 * 60, focusEnd = 7 * 60, focusDays = 1 shl 3)
+        val s = LauncherSettings(focusScheduled = true, focusWindows = listOf(FocusWindow(1 shl 3, 22 * 60, 7 * 60)))
         assertTrue(isFocusActive(s, at(0, 23), utc))
         assertTrue(isFocusActive(s, at(1, 6, 30), utc)) // Friday morning, from Thursday night
         assertFalse(isFocusActive(s, at(0, 6, 30), utc)) // Thursday morning: Wednesday is off
@@ -58,8 +58,44 @@ class FocusAndCategoriesTest {
     }
 
     @Test
+    fun `different hours on different days and two stretches in one day`() {
+        val s = LauncherSettings(
+            focusScheduled = true,
+            focusWindows = listOf(
+                FocusWindow(WEEKDAYS, 9 * 60, 12 * 60),
+                FocusWindow(WEEKDAYS, 13 * 60, 17 * 60),
+                FocusWindow(WEEKENDS, 10 * 60, 11 * 60),
+            ),
+        )
+        assertTrue(isFocusActive(s, at(0, 10), utc))
+        assertFalse(isFocusActive(s, at(0, 12, 30), utc)) // lunch break
+        assertTrue(isFocusActive(s, at(0, 14), utc))
+        assertTrue(isFocusActive(s, at(2, 10, 30), utc)) // Saturday morning
+        assertFalse(isFocusActive(s, at(2, 14), utc))
+        assertEquals(at(0, 12), focusEndsAt(s, at(0, 10), utc))
+    }
+
+    @Test
+    fun `back-to-back stretches end together`() {
+        val s = LauncherSettings(
+            focusScheduled = true,
+            focusWindows = listOf(FocusWindow(EVERY_DAY, 9 * 60, 12 * 60), FocusWindow(EVERY_DAY, 12 * 60, 15 * 60)),
+        )
+        assertEquals(at(0, 15), scheduledWindowEnd(s, at(0, 10), utc))
+    }
+
+    @Test
+    fun `settings from before several windows become one window`() {
+        val old = org.json.JSONObject().put("focusScheduled", true).put("focusStart", 8 * 60).put("focusEnd", 16 * 60).put("focusDays", 0b11)
+        val s = LauncherPrefs.decodeSettings(old)
+        assertEquals(listOf(FocusWindow(0b11, 8 * 60, 16 * 60)), s.focusWindows)
+        val again = LauncherPrefs.decodeSettings(LauncherPrefs.encodeSettings(s))
+        assertEquals(s.focusWindows, again.focusWindows)
+    }
+
+    @Test
     fun `turning focus off skips the rest of the scheduled stretch`() {
-        val s = LauncherSettings(focusScheduled = true, focusStart = 9 * 60, focusEnd = 17 * 60, focusDays = EVERY_DAY, focusUntil = FOCUS_FOREVER)
+        val s = LauncherSettings(focusScheduled = true, focusWindows = listOf(FocusWindow(EVERY_DAY, 9 * 60, 17 * 60)), focusUntil = FOCUS_FOREVER)
         val off = focusTurnedOff(s, at(0, 10), utc)
         assertEquals(0L, off.focusUntil)
         assertFalse(isFocusActive(off, at(0, 16), utc))
