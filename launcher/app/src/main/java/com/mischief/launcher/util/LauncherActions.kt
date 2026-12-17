@@ -141,6 +141,16 @@ object LauncherActions {
         start(context, Intent(Settings.ACTION_SETTINGS))
     }
 
+    /** This launcher's own page in system settings (where "Allow restricted settings" lives). */
+    fun openOwnAppInfo(context: Context) {
+        start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+    }
+
+    /** Where the user lets this launcher install its own updates. */
+    fun openInstallPermissionSettings(context: Context) {
+        start(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", context.packageName, null)))
+    }
+
     /** The system page where the user turns on Usage access for this launcher. */
     fun openUsageAccessSettings(context: Context) {
         val direct = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", context.packageName, null))

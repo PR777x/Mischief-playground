@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.update.UpdateInfo
+import com.mischief.launcher.update.UpdateStatus
 
 /** What the top of the drawer suggests, when it isn't searching. */
 data class DrawerInsights(
@@ -53,16 +55,22 @@ data class DrawerInsights(
     val fromPhoneUsage: Boolean,
     val forHome: List<HomeSuggestion<AppEntry>>,
     val unused: List<UnusedApp<AppEntry>>,
+    /** The user already tried "Turn on": if it's still off, the phone is probably blocking it. */
+    val usageAsked: Boolean = false,
+    val update: UpdateInfo? = null,
+    val updateStatus: UpdateStatus = UpdateStatus.Idle,
 ) {
     /** How many list items the insights take, ahead of the A–Z list. */
     val itemCount: Int
-        get() = listOf(showUsagePrompt, forHome.isNotEmpty(), unused.isNotEmpty()).count { it }
+        get() = listOf(update != null, showUsagePrompt, forHome.isNotEmpty(), unused.isNotEmpty()).count { it }
 
     val unusedBytes: Long?
         get() = unused.mapNotNull { it.sizeBytes }.takeIf { it.isNotEmpty() }?.sum()
 }
 
 class InsightActions(
+    val onInstallUpdate: (UpdateInfo) -> Unit,
+    val onOpenAppPage: () -> Unit,
     val onAllowUsage: () -> Unit,
     val onDismissPrompt: () -> Unit,
     val onAddToHome: (AppEntry) -> Unit,
@@ -85,9 +93,44 @@ private fun InsightHeader(title: String, subtitle: String?) {
     }
 }
 
-/** Asks for usage access, once, with a way to say no. */
+/** "Update ready", with an Install button and its progress. */
 @Composable
-fun UsagePromptCard(onAllow: () -> Unit, onDismiss: () -> Unit) {
+fun UpdateCard(update: UpdateInfo, status: UpdateStatus, onInstall: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+            .padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 6.dp),
+    ) {
+        Text("Update ready: ${update.versionName}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        if (update.notes.isNotBlank()) {
+            Text(update.notes, color = Subtle, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(updateStatusText(status), color = Subtle, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            val busy = status is UpdateStatus.Downloading || status is UpdateStatus.Installing
+            Button(onClick = onInstall, enabled = !busy) { Text(if (busy) "Installing\u2026" else "Install") }
+        }
+    }
+}
+
+/** One line on how an update is going, for the drawer card and Customize. */
+fun updateStatusText(status: UpdateStatus): String = when (status) {
+    UpdateStatus.Idle, UpdateStatus.UpToDate -> ""
+    UpdateStatus.Checking -> "Checking\u2026"
+    is UpdateStatus.Downloading -> "Downloading ${(status.progress * 100).toInt()}%"
+    UpdateStatus.Installing -> "Handing it to Android\u2026"
+    UpdateStatus.NeedsInstallPermission -> "Allow installs from this app first, then tap Install again"
+    is UpdateStatus.Failed -> status.message
+}
+
+/**
+ * Asks for usage access, with a way to say no. After one try that didn't take, it explains
+ * Android's "restricted settings" block for apps installed from a file, and how to lift it.
+ */
+@Composable
+fun UsagePromptCard(onAllow: () -> Unit, onDismiss: () -> Unit, asked: Boolean = false, onAppPage: () -> Unit = {}) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -95,10 +138,15 @@ fun UsagePromptCard(onAllow: () -> Unit, onDismiss: () -> Unit) {
             .background(Card, RoundedCornerShape(20.dp))
             .padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 6.dp),
     ) {
-        Text("Smarter suggestions", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (asked) "Switch greyed out?" else "Smarter suggestions", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "Turn on Usage access and the drawer can suggest apps for your home screen " +
-                "and point out the ones you never open. It all stays on your phone.",
+            if (asked) {
+                "Android blocks this for apps installed from a file. Open the app page, tap \u22ee " +
+                    "in the corner, choose \u201cAllow restricted settings\u201d and confirm. Then tap Try again."
+            } else {
+                "Turn on Usage access and the drawer can suggest apps for your home screen " +
+                    "and point out the ones you never open. It all stays on your phone."
+            },
             color = Subtle,
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 4.dp, end = 8.dp),
@@ -106,7 +154,13 @@ fun UsagePromptCard(onAllow: () -> Unit, onDismiss: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDismiss) { Text("Not now") }
             Spacer(Modifier.width(4.dp))
-            Button(onClick = onAllow) { Text("Turn on") }
+            if (asked) {
+                TextButton(onClick = onAppPage) { Text("App page") }
+                Spacer(Modifier.width(4.dp))
+                Button(onClick = onAllow) { Text("Try again") }
+            } else {
+                Button(onClick = onAllow) { Text("Turn on") }
+            }
         }
     }
 }

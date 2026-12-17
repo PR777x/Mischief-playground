@@ -51,6 +51,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import com.mischief.launcher.update.UpdateStatus
+import com.mischief.launcher.update.UpdateInfo
+import com.mischief.launcher.ui.updateStatusText
+import com.mischief.launcher.ui.UpdateCard
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import android.widget.Toast
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -114,6 +124,37 @@ fun SettingsScreen(onBack: () -> Unit) {
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isDefault = LauncherActions.isDefaultLauncher(context)
     }
+    val scope = rememberCoroutineScope()
+    val updater = context.launcherApp.updater
+    val pendingUpdate by updater.available.collectAsState()
+    val updateStatus by updater.status.collectAsState()
+    LaunchedEffect(Unit) { updater.check(maxAgeMs = 60 * 60 * 1000L) }
+    fun installUpdate(info: UpdateInfo) {
+        scope.launch {
+            updater.install(info)
+            if (updater.status.value == UpdateStatus.NeedsInstallPermission) LauncherActions.openInstallPermissionSettings(context)
+        }
+    }
+
+    // Backup and restore go through the system file picker: no storage permission needed.
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(prefs.exportJson().toByteArray()) } != null }
+                    .getOrDefault(false)
+            }
+            Toast.makeText(context, if (ok) "Backup saved" else "Couldn't save the backup", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
+            }
+            val ok = raw != null && prefs.importJson(raw)
+            Toast.makeText(context, if (ok) "Setup restored" else "That file isn't a Mischief Launcher backup", Toast.LENGTH_LONG).show()
+        }
+    }
     val entries = remember(apps, state.renames) { buildEntries(apps, emptySet(), state.renames) }
     val previewApps = remember(entries, state.home) {
         val byKey = entries.associateBy { it.key }
@@ -150,6 +191,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                         },
                     )
                 }
+            }
+
+            pendingUpdate?.let { info ->
+                item { UpdateCard(info, updateStatus) { installUpdate(info) } }
             }
 
             stickyHeader { LivePreview(s, previewApps) }
@@ -297,6 +342,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                     },
                 ) { LauncherActions.openUsageAccessSettings(context) }
             }
+            if (!usageAccess) {
+                item { RestrictedSettingsRow { LauncherActions.openOwnAppInfo(context) } }
+            }
             if (state.dismissedSuggestions.isNotEmpty() || state.keptApps.isNotEmpty()) {
                 item {
                     val count = state.dismissedSuggestions.size + state.keptApps.size
@@ -314,6 +362,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         LauncherActions.openNotificationAccessSettings(context)
                     }
                 }
+                item { RestrictedSettingsRow { LauncherActions.openOwnAppInfo(context) } }
             } else {
                 item { SwitchRow("Dots on icons", null, s.showNotificationDots) { v -> update { it.copy(showNotificationDots = v) } } }
                 item { SwitchRow("Newest notification under the clock", null, s.showNotificationPeek) { v -> update { it.copy(showNotificationPeek = v) } } }
@@ -346,6 +395,37 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "Switch home app",
                     if (isDefault) "Go back to Niagara or your phone's own launcher" else "Pick which launcher your home button opens",
                 ) { LauncherActions.openHomeSettings(context) }
+            }
+
+            // ---- Backup
+            item { SectionHeader("Backup") }
+            item {
+                ClickRow("Save a backup", "Your home apps, folders, hidden apps and every setting, as a file") {
+                    saveBackup.launch("mischief-launcher-backup-${java.time.LocalDate.now()}.json")
+                }
+            }
+            item {
+                ClickRow("Restore a backup", "Replaces your current setup with one from a backup file") {
+                    openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                }
+            }
+
+            // ---- Updates
+            item { SectionHeader("Updates") }
+            item {
+                val status = updateStatusText(updateStatus)
+                ClickRow(
+                    if (pendingUpdate != null) "Install ${pendingUpdate?.versionName}" else "Check for updates",
+                    when {
+                        status.isNotEmpty() -> status
+                        pendingUpdate != null -> "A newer version is ready"
+                        updateStatus == UpdateStatus.UpToDate -> "You have the newest version (${updater.currentVersionName})"
+                        else -> "You have ${updater.currentVersionName}. New versions come from GitHub."
+                    },
+                ) {
+                    val info = pendingUpdate
+                    if (info != null) installUpdate(info) else scope.launch { updater.check(force = true) }
+                }
             }
 
             item { SectionHeader("About") }
@@ -672,4 +752,14 @@ private fun positionLabel(h: HAnchor, v: VAnchor): String {
         HAnchor.RIGHT -> "right"
     }
     return "$vertical $horizontal"
+}
+
+/** Android hides some switches from apps installed from a file until you allow it. */
+@Composable
+private fun RestrictedSettingsRow(onClick: () -> Unit) {
+    ClickRow(
+        "Switch greyed out?",
+        "Open the app page, tap \u22ee in the corner, choose \u201cAllow restricted settings\u201d and confirm. Then try again.",
+        onClick,
+    )
 }

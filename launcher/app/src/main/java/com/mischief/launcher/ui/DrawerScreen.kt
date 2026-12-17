@@ -242,9 +242,19 @@ fun DrawerScreen(
                 ) {
                     // Suggestions sit above the A–Z list, and only while not searching.
                     if (query.isBlank() && insights != null) {
+                        insights.update?.let { update ->
+                            item(key = "insight-update") {
+                                UpdateCard(update, insights.updateStatus) { insightActions.onInstallUpdate(update) }
+                            }
+                        }
                         if (insights.showUsagePrompt) {
                             item(key = "insight-usage") {
-                                UsagePromptCard(insightActions.onAllowUsage, insightActions.onDismissPrompt)
+                                UsagePromptCard(
+                                    onAllow = insightActions.onAllowUsage,
+                                    onDismiss = insightActions.onDismissPrompt,
+                                    asked = insights.usageAsked,
+                                    onAppPage = insightActions.onOpenAppPage,
+                                )
                             }
                         }
                         if (insights.forHome.isNotEmpty()) {

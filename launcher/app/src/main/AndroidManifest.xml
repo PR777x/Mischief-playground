@@ -11,6 +11,10 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Weather, and checking GitHub for launcher updates. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installing a launcher update you tapped "Install" on. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Android 11+ package visibility: which other apps the launcher may see. -->
     <queries>
@@ -104,5 +108,10 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- Android's installer reports back here while installing an update. -->
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
+
     </application>
 </manifest>

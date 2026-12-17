@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.data.Folder
 import com.mischief.launcher.launcherApp
+import com.mischief.launcher.update.UpdateStatus
 import com.mischief.launcher.notifications.NotificationCenter
 import com.mischief.launcher.util.LauncherActions
 import kotlinx.coroutines.flow.Flow
@@ -103,11 +104,18 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     val unused = remember(unusedApps, appSizes) {
         unusedApps.map { it.copy(sizeBytes = appSizes[it.item.app.packageName]) }
     }
-    val insights = if (!settings.showSuggestions) null else DrawerInsights(
-        showUsagePrompt = !hasUsageAccess && !settings.usagePromptDismissed,
+    val updater = launcher.updater
+    val update by updater.available.collectAsState()
+    val updateStatus by updater.status.collectAsState()
+    val suggest = settings.showSuggestions
+    val insights = DrawerInsights(
+        showUsagePrompt = suggest && !hasUsageAccess && !settings.usagePromptDismissed,
         fromPhoneUsage = usageSnapshot != null,
-        forHome = forHome,
-        unused = unused,
+        forHome = if (suggest) forHome else emptyList(),
+        unused = if (suggest) unused else emptyList(),
+        usageAsked = settings.usageAccessAsked,
+        update = update,
+        updateStatus = updateStatus,
     )
     val recentApps = remember(entries) { entries.sortedByDescending { it.app.installTime }.take(15) }
 
@@ -148,7 +156,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         scope.launch { pagerState.scrollToPage(0) }
     }
     // Usage numbers: re-read on coming back (e.g. from granting access) and on opening the drawer.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { usageRepo.refresh() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch { usageRepo.refresh() }
+        scope.launch { updater.check() }
+    }
     LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 1) usageRepo.refresh() }
     BackHandler {
         if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
@@ -158,9 +169,21 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         prefs.recordLaunch(it.key)
         LauncherActions.launch(context, it.app)
     }
-    val insightActions = remember(prefs, context) {
+    val insightActions = remember(prefs, context, scope) {
         InsightActions(
-            onAllowUsage = { LauncherActions.openUsageAccessSettings(context) },
+            onInstallUpdate = { info ->
+                scope.launch {
+                    updater.install(info)
+                    if (updater.status.value == UpdateStatus.NeedsInstallPermission) {
+                        LauncherActions.openInstallPermissionSettings(context)
+                    }
+                }
+            },
+            onOpenAppPage = { LauncherActions.openOwnAppInfo(context) },
+            onAllowUsage = {
+                prefs.updateSettings { it.copy(usageAccessAsked = true) }
+                LauncherActions.openUsageAccessSettings(context)
+            },
             onDismissPrompt = { prefs.updateSettings { it.copy(usagePromptDismissed = true) } },
             onAddToHome = { entry ->
                 if (entry.key !in prefs.state.value.home) prefs.toggleHome(entry.key)

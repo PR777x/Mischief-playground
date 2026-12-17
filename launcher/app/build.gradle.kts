@@ -19,6 +19,16 @@ fun signingValue(env: String, prop: String): String? =
     System.getenv(env)?.takeIf { it.isNotBlank() } ?: signingProps.getProperty(prop)?.takeIf { it.isNotBlank() }
 val keystoreFile = signingValue("MISCHIEF_KEYSTORE_FILE", "storeFile")?.let { rootProject.file(it) }?.takeIf { it.exists() }
 
+// Every commit bumps the version, so the in-app updater (and Android) can tell a newer
+// build from an older one. The same commit gives the same number on any machine.
+val commitCount: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+        .standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
+// Where the in-app updater looks for new versions: this repository's GitHub releases.
+val updateRepo: String = System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank() } ?: "PR777x/Mischief-playground"
+
 android {
     namespace = "com.mischief.launcher"
     compileSdk = 35
@@ -27,8 +37,9 @@ android {
         applicationId = "com.mischief.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = commitCount
+        versionName = "0.3.$commitCount"
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     signingConfigs {
@@ -65,6 +76,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

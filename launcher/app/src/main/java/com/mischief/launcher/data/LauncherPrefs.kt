@@ -68,6 +68,8 @@ data class LauncherSettings(
     val showSuggestions: Boolean = true,
     /** The user said "Not now" to the usage access card in the drawer. */
     val usagePromptDismissed: Boolean = false,
+    val usageAccessAsked: Boolean = false,
+    // @@settings-end
 )
 
 data class LauncherState(
@@ -175,6 +177,23 @@ class LauncherPrefs(context: Context) {
     /** Brings back every suggestion and unused app the user waved away. */
     fun resetSuggestions() = update { it.copy(dismissedSuggestions = emptySet(), keptApps = emptySet()) }
 
+    /** Your whole setup as JSON, for a backup file. */
+    fun exportJson(): String = JSONObject(encode(_state.value)).put("backupFormat", 1).toString(2)
+
+    /** Replaces the whole setup with a backup made by [exportJson]. False if it isn't one. */
+    fun importJson(raw: String): Boolean {
+        val restored = try {
+            val o = JSONObject(raw)
+            if (!o.has("backupFormat") || !o.has("settings")) return false
+            decode(o).copy(seeded = true)
+        } catch (e: Exception) {
+            Log.w(TAG, "Not a launcher backup", e)
+            return false
+        }
+        update { restored }
+        return true
+    }
+
     /** First run only: put a few everyday apps on the home screen. */
     fun seedHome(keys: List<String>) = update { s ->
         if (s.seeded) s else s.copy(home = (s.home + keys).distinct(), seeded = true)
@@ -239,6 +258,7 @@ class LauncherPrefs(context: Context) {
             put("textScale", st.textScale.toDouble())
             put("showSuggestions", st.showSuggestions)
             put("usagePromptDismissed", st.usagePromptDismissed)
+            put("usageAccessAsked", st.usageAccessAsked)
         }
 
         fun decodeSettings(o: JSONObject): LauncherSettings {
@@ -275,6 +295,7 @@ class LauncherPrefs(context: Context) {
                 textScale = float("textScale", d.textScale),
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
+                usageAccessAsked = bool("usageAccessAsked", d.usageAccessAsked),
             )
         }
 
