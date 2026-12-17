@@ -11,8 +11,8 @@ import kotlin.math.min
  * scrolling part), plus the search button and its gap when it's shown.
  */
 object IconFit {
-    const val GAP = 0.42f
-    const val HALO = 0.3f
+    const val GAP = 0.28f
+    const val HALO = 0.15f
     /** Smallest size "Fit to screen" will shrink to; past that the strip scrolls instead. */
     const val MIN_FIT = 30f
     /** The size slider's range, which suggestions stay inside. */
@@ -40,6 +40,20 @@ object IconFit {
         return max(1, floor(room / (1 + GAP)).toInt())
     }
 
+    /** Slots a strip takes: its apps, plus one for the search button when it's shown. */
+    fun slots(apps: Int, hasSearch: Boolean): Int = apps + if (hasSearch) 1 else 0
+
+    /**
+     * How many of [count] apps to show at once at [icon] dp. If they all fit, all of them.
+     * If not (the strip scrolls), as many whole icons as fit, less one if needed so the slots
+     * (search counts as one) come to an odd number, like 5, 7 or 9, so one icon sits dead center.
+     */
+    fun visibleApps(count: Int, hasSearch: Boolean, available: Float, icon: Float): Int {
+        val fit = wholeIcons(hasSearch, available, icon)
+        if (count <= fit) return max(count, 1)
+        return if (slots(fit, hasSearch) % 2 == 0 && fit > 1) fit - 1 else fit
+    }
+
     /** Length of the scrolling part when it shows exactly [visible] icons. */
     fun viewport(visible: Int, icon: Float): Float = icon * (visible + GAP * (visible - 1).coerceAtLeast(0) + 2 * HALO)
 
@@ -47,14 +61,17 @@ object IconFit {
     fun largestFor(count: Int, hasSearch: Boolean, available: Float): Float = floor(available / units(count, hasSearch))
 
     /**
-     * Marks for the size slider: for each number of icons, the largest size in the slider's
-     * range at which that many fit with no scrolling. Fewest icons (biggest size) first.
+     * Marks for the size slider, as (slots, size): for each odd number of slots (search counts
+     * as one), the largest size in the slider's range at which that many fit with no scrolling.
+     * Fewest slots (biggest size) first.
      */
     fun marks(hasSearch: Boolean, available: Float): List<Pair<Int, Float>> {
         if (available <= 0f) return emptyList()
-        return (1..40).mapNotNull { n ->
-            val size = largestFor(n, hasSearch, available)
-            if (size < SLIDER_MIN || size > SLIDER_MAX) null else n to size
+        return (1..41 step 2).mapNotNull { slots ->
+            val apps = slots - if (hasSearch) 1 else 0
+            if (apps < 1) return@mapNotNull null
+            val size = largestFor(apps, hasSearch, available)
+            if (size < SLIDER_MIN || size > SLIDER_MAX) null else slots to size
         }.distinctBy { it.second }
     }
 

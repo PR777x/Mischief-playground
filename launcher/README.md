@@ -61,10 +61,12 @@ real apps' icons.*
 - Columns and rows only take the room their icons need, so the rest of the wallpaper stays
   clear. Icons keep the size you pick: when more apps than fit, the row or column scrolls
   in a window that only ever shows whole icons (nothing cut off at the edge), and the
-  search button stays put at the end. Prefer everything on screen? Turn on **Shrink to
-  fit**. The icon size slider has marks showing how many icons fit with no scrolling at
-  each size ("5" sits at the biggest size five fit); your own count is highlighted, and
-  tapping a mark snaps to it.
+  search button stays put at the end. While scrolling, the number of slots on show is
+  always odd (5, 7, 9…, with the search button counted as one) so one icon sits dead
+  center. Spacing between icons is snug, so more fit at each size. Prefer everything on
+  screen? Turn on **Shrink to fit**. The icon size slider has marks showing how many
+  slots fit with no scrolling at each size ("7" sits at the biggest size seven fit,
+  search included); your own count is highlighted, and tapping a mark snaps to it.
 - Swipe up anywhere on home for the app drawer. A slow pull opens it once you're a
   quarter of the way up; a quick short flick opens it right away. Small or slow nudges
   don't, so it won't open by accident.

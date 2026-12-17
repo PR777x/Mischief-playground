@@ -1397,6 +1397,8 @@ private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean,
     val max = IconFit.SLIDER_MAX
     var size by remember(current) { mutableFloatStateOf(current) }
     val fitAtSize = IconFit.wholeIcons(hasSearch, available, size)
+    val showing = IconFit.visibleApps(homeCount, hasSearch, available, size)
+    val mySlots = IconFit.slots(homeCount, hasSearch)
     val marks = IconFit.marks(hasSearch, available)
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
@@ -1411,7 +1413,7 @@ private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean,
             val inset = 2.dp
             val track = maxWidth - inset * 2
             marks.forEach { (count, at) ->
-                val mine = count == homeCount
+                val mine = count == mySlots
                 val fitsNow = size <= at + 0.5f
                 val x = inset + track * ((at - min) / (max - min)) - 14.dp
                 Column(
@@ -1432,12 +1434,15 @@ private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean,
             }
         }
         Text(
-            "Numbers show how many icons fit in one $line with no scrolling, at up to that size.",
+            "Numbers show how many slots fit in one $line with no scrolling, at up to that size. " +
+                (if (hasSearch) "The search button takes one. " else "") +
+                "They're odd so one icon sits in the middle.",
             color = Subtle,
             fontSize = 12.sp,
         )
         Text(
-            "At ${size.roundToInt()} dp, $fitAtSize fit" + if (hasSearch) " next to search." else ".",
+            "At ${size.roundToInt()} dp, $fitAtSize " + (if (fitAtSize == 1) "app fits" else "apps fit") +
+                if (hasSearch) " next to search." else ".",
             color = Color.White,
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 8.dp),
@@ -1448,7 +1453,9 @@ private fun IconSizeGuide(homeCount: Int, hasSearch: Boolean, vertical: Boolean,
                 homeCount == 0 -> "Add apps to home to see how they fit."
                 homeCount <= fitAtSize -> "All $homeCount of your home apps fit."
                 shrink -> "You have $homeCount, so they shrink to ${shown.roundToInt()} dp to all fit."
-                else -> "You have $homeCount: $fitAtSize show, swipe the $line for the other ${homeCount - fitAtSize}."
+                else -> "You have $homeCount: $showing show at a time" +
+                    (if (showing < fitAtSize) " (${IconFit.slots(showing, hasSearch)} slots, so one sits in the middle)" else "") +
+                    ", swipe the $line for the other ${homeCount - showing}."
             },
             color = Subtle,
             fontSize = 13.sp,

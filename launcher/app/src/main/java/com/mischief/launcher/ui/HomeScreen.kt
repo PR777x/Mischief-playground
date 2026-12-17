@@ -209,8 +209,9 @@ fun HomeScreen(
                             if (vertical) HomeArea.columnLength = available else HomeArea.rowLength = available
                             HomeArea.iconSize = icon
                         }
-                        // Still too many at the smallest size: scroll, but show only whole icons.
-                        val visible = IconFit.wholeIcons(search != null, available, icon)
+                        // Too many to fit: scroll, showing whole icons in an odd number of slots
+                        // (search counts as one) so one icon sits in the middle.
+                        val visible = IconFit.visibleApps(entries.size, search != null, available, icon)
                         IconStrip(
                             iconSize = icon.dp,
                             maxVisible = visible,

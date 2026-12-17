@@ -10,11 +10,11 @@ class IconFitTest {
     private val rowWidth = 392f
 
     @Test
-    fun fiveAppsAndSearchAt48DoNotFitSoTheyShrink() {
-        assertTrue(IconFit.length(5, hasSearch = true, icon = 48f) > rowWidth)
-        val size = IconFit.fitSize(5, hasSearch = true, available = rowWidth, requested = 48f)
+    fun sixAppsAndSearchAt48DoNotFitSoTheyShrink() {
+        assertTrue(IconFit.length(6, hasSearch = true, icon = 48f) > rowWidth)
+        val size = IconFit.fitSize(6, hasSearch = true, available = rowWidth, requested = 48f)
         assertTrue(size < 48f)
-        assertTrue(IconFit.length(5, true, size) <= rowWidth + 0.01f)
+        assertTrue(IconFit.length(6, true, size) <= rowWidth + 0.01f)
     }
 
     @Test
@@ -90,7 +90,10 @@ class IconFitTest {
     fun marksSayHowManyFitAtEachSize() {
         val marks = IconFit.marks(true, 391f)
         assertTrue(marks.isNotEmpty())
-        marks.forEach { (n, size) ->
+        marks.forEach { (slots, size) ->
+            // Odd slot counts only, with the search button counted as one.
+            assertEquals(1, slots % 2)
+            val n = slots - 1
             assertTrue(size in IconFit.SLIDER_MIN..IconFit.SLIDER_MAX)
             // At the mark, n fit end to end; one size up they wouldn't.
             assertTrue(IconFit.length(n, true, size) <= 391f)
@@ -99,5 +102,27 @@ class IconFitTest {
         }
         // More icons, smaller size.
         assertEquals(marks.sortedBy { it.first }, marks.sortedByDescending { it.second })
+    }
+
+    @Test
+    fun scrollingShowsAnOddNumberOfSlots() {
+        for (search in listOf(true, false)) {
+            for (icon in 36..64) {
+                val fit = IconFit.wholeIcons(search, 391f, icon.toFloat())
+                val shown = IconFit.visibleApps(30, search, 391f, icon.toFloat())
+                assertTrue(shown <= fit)
+                if (fit > 1) assertEquals(1, IconFit.slots(shown, search) % 2)
+            }
+        }
+        // When everything fits, everything shows, odd or not.
+        assertEquals(3, IconFit.visibleApps(3, true, 391f, 48f))
+    }
+
+    @Test
+    fun tighterSpacingFitsMore() {
+        // A 391 dp row with search holds five 48 dp apps now (it used to be four).
+        assertEquals(5, IconFit.wholeIcons(true, 391f, 48f))
+        // ...but scrolling shows four, so search + four = five slots with one in the middle.
+        assertEquals(4, IconFit.visibleApps(10, true, 391f, 48f))
     }
 }
