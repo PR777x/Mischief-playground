@@ -91,7 +91,7 @@ fun widgetHeightDp(settings: LauncherSettings, info: AppWidgetProviderInfo, dens
 
 /** The widget on the home screen, if there is one. Long-press it for its menu. */
 @Composable
-fun HomeWidget(settings: LauncherSettings, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeWidget(settings: LauncherSettings, onLongPress: () -> Unit, modifier: Modifier = Modifier, preview: Boolean = false) {
     val context = LocalContext.current
     val slot = context.launcherApp.widgets
     val id by slot.widgetId.collectAsState()
@@ -99,6 +99,11 @@ fun HomeWidget(settings: LauncherSettings, onLongPress: () -> Unit, modifier: Mo
     val density = LocalDensity.current.density
     val currentLongPress by rememberUpdatedState(onLongPress)
     val heightDp = widgetHeightDp(settings, info, density)
+    if (preview) {
+        // A stand-in the same size: a second live copy of the widget would fight the real one.
+        Box(modifier.fillMaxWidth().height(heightDp.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)))
+        return
+    }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widthDp = maxWidth.value

@@ -22,6 +22,13 @@ enum class IconShape { BARE, CIRCLE, SQUIRCLE, OUTLINE }
 enum class ClockFont { BEBAS, ANTON, RIGHTEOUS, MONOTON, CREEPSTER, MAJOR_MONO, SYSTEM_BOLD, SYSTEM_LIGHT }
 enum class ClockAlign { START, CENTER, END }
 
+/**
+ * Where the clock sits. AUTO keeps it on the far side from the apps. TOP / MIDDLE / BOTTOM
+ * are for a column or row (it steps around the apps if they'd overlap); IN_ARC tucks it
+ * inside the arc, shrunk to fit. A choice that doesn't apply to the layout acts as AUTO.
+ */
+enum class ClockPlacement { AUTO, TOP, MIDDLE, BOTTOM, IN_ARC }
+
 /** How the home-screen apps are laid out. */
 enum class HomeLayout { ARC, COLUMN, ROW }
 
@@ -54,10 +61,22 @@ const val NO_COORDINATE = 999f
 
 data class Folder(val id: String, val name: String, val apps: List<String>)
 
+/**
+ * A drawer filter the user made: a name, the apps picked for it, and optionally one of the
+ * automatic [AppCategory] groups (by name) whose apps it takes in as well.
+ */
+data class DrawerTag(val id: String, val name: String, val apps: List<String>, val category: String? = null) {
+    fun includes(key: String, category: AppCategory): Boolean = key in apps || category.name == this.category
+}
+
 data class LauncherSettings(
     // Theme
     val accent: Int = 0xFFFF3B3B.toInt(),
     val accentFromWallpaper: Boolean = false,
+    /** A theme's second color, for two-tone wallpapers; 0 to derive it from [accent]. */
+    val accent2: Int = 0,
+    /** Where the clock goes relative to the apps. */
+    val clockPlacement: ClockPlacement = ClockPlacement.AUTO,
     // Icons
     val iconColor: IconColor = IconColor.MONOCHROME,
     val iconShape: IconShape = IconShape.CIRCLE,
@@ -144,6 +163,8 @@ data class LauncherState(
     val categoryOverrides: Map<String, String> = emptyMap(),
     /** App keys that focus mode hides. */
     val focusApps: Set<String> = emptySet(),
+    /** The drawer's own filters, pinned above the list in this order. */
+    val tags: List<DrawerTag> = emptyList(),
 ) {
     /** Launch count per app over the recent history. */
     val usage: Map<String, Int> by lazy { launches.groupingBy { it }.eachCount() }
@@ -240,6 +261,27 @@ class LauncherPrefs(context: Context) {
         s.copy(folders = s.folders.filterNot { it.id == folderId }, home = s.home - (FOLDER_PREFIX + folderId))
     }
 
+    /** Adds a drawer filter, or replaces the one with the same id. Returns its id. */
+    fun saveTag(id: String?, name: String, apps: List<String>, category: String?): String {
+        val tagId = id ?: UUID.randomUUID().toString().take(8)
+        val tag = DrawerTag(tagId, name.trim().ifBlank { "Untitled" }, apps.distinct(), category)
+        update { s ->
+            if (s.tags.any { it.id == tagId }) s.copy(tags = s.tags.map { if (it.id == tagId) tag else it })
+            else s.copy(tags = s.tags + tag)
+        }
+        return tagId
+    }
+
+    fun deleteTag(id: String) = update { s -> s.copy(tags = s.tags.filterNot { it.id == id }) }
+
+    /** Moves a filter one place left (-1) or right (+1). */
+    fun moveTag(id: String, by: Int) = update { s ->
+        val i = s.tags.indexOfFirst { it.id == id }
+        val j = i + by
+        if (i < 0 || j !in s.tags.indices) s
+        else s.copy(tags = s.tags.toMutableList().apply { add(j, removeAt(i)) })
+    }
+
     fun dismissSuggestion(key: String) = update { it.copy(dismissedSuggestions = it.dismissedSuggestions + key) }
 
     fun keepApp(key: String) = update { it.copy(keptApps = it.keptApps + key) }
@@ -299,12 +341,21 @@ class LauncherPrefs(context: Context) {
             put("launchHours", JSONArray(s.launchHours))
             put("categoryOverrides", JSONObject().apply { s.categoryOverrides.forEach { (k, v) -> put(k, v) } })
             put("focusApps", JSONArray(s.focusApps.toList()))
+            put("tags", JSONArray().apply {
+                s.tags.forEach { t ->
+                    put(JSONObject().put("id", t.id).put("name", t.name).put("apps", JSONArray(t.apps)).apply {
+                        t.category?.let { put("category", it) }
+                    })
+                }
+            })
             put("settings", encodeSettings(s.settings))
         }.toString()
 
         fun encodeSettings(st: LauncherSettings) = JSONObject().apply {
             put("accent", st.accent)
             put("accentFromWallpaper", st.accentFromWallpaper)
+            put("accent2", st.accent2)
+            put("clockPlacement", st.clockPlacement.name)
             put("iconColor", st.iconColor.name)
             put("iconShape", st.iconShape.name)
             put("iconSize", st.iconSize.toDouble())
@@ -361,6 +412,8 @@ class LauncherPrefs(context: Context) {
             return LauncherSettings(
                 accent = o.optInt("accent", d.accent),
                 accentFromWallpaper = bool("accentFromWallpaper", d.accentFromWallpaper),
+                accent2 = o.optInt("accent2", d.accent2),
+                clockPlacement = enumOr(o.optString("clockPlacement"), d.clockPlacement),
                 iconColor = enumOr(o.optString("iconColor"), d.iconColor),
                 iconShape = enumOr(o.optString("iconShape"), d.iconShape),
                 iconSize = float("iconSize", d.iconSize),
@@ -439,6 +492,14 @@ class LauncherPrefs(context: Context) {
                     o.optJSONObject("categoryOverrides")?.let { c -> c.keys().forEach { k -> put(k, c.optString(k)) } }
                 },
                 focusApps = o.optJSONArray("focusApps").strings().toSet(),
+                tags = o.optJSONArray("tags").objects().map { t ->
+                    DrawerTag(
+                        t.optString("id"),
+                        t.optString("name"),
+                        t.optJSONArray("apps").strings(),
+                        t.optString("category").takeIf { it.isNotBlank() },
+                    )
+                },
                 settings = decodeSettings(o.optJSONObject("settings") ?: JSONObject()),
             )
         }

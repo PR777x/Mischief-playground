@@ -20,6 +20,18 @@ Kotlin + Jetpack Compose, no third-party libraries. Android 8.0+ (API 26).
 |---|---|---|---|---|
 | ![](docs/home-today.png) | ![](docs/drawer-categories.png) | ![](docs/focus-sheet.png) | ![](docs/arrange-sheet.png) | ![](docs/home-menu.png) |
 
+| Sunburst, clock in the arc | Vinyl, left arc | Nebula, top arc | Orbit, big clock in a top arc | Skyline (Row), clock on top |
+|---|---|---|---|---|
+| ![](docs/arc-sunburst.png) | ![](docs/arc-vinyl.png) | ![](docs/arc-nebula.png) | ![](docs/arc-in-top.png) | ![](docs/row-skyline.png) |
+
+| Aurora (Row), clock middle | Tide (Row), clock steps above | Rain (Column), clock bottom | Curtain (Column) | Prism (Column) |
+|---|---|---|---|---|
+| ![](docs/row-aurora.png) | ![](docs/row-tide.png) | ![](docs/col-rain.png) | ![](docs/col-curtain.png) | ![](docs/col-prism.png) |
+
+| Pinned preview | Clock placement | Preview in miniature | Drawer filters |
+|---|---|---|---|
+| ![](docs/settings-pinned.png) | ![](docs/settings-row.png) | ![](docs/mini.png) | ![](docs/drawer-filters.png) |
+
 | Orbit (Arc) | Eclipse (Arc) | Horizon (Row) | Dunes (Row) | Pillar (Column) | Grid (Column) |
 |---|---|---|---|---|---|
 | ![](docs/wp-arc-orbit.png) | ![](docs/wp-arc-eclipse.png) | ![](docs/wp-row-horizon.png) | ![](docs/wp-row-dunes.png) | ![](docs/wp-column-pillar.png) | ![](docs/wp-column-grid.png) |
@@ -54,7 +66,11 @@ real apps' icons.*
 - Swipe up anywhere on home for the app drawer. A slow pull opens it once you're a
   quarter of the way up; a quick short flick opens it right away. Small or slow nudges
   don't, so it won't open by accident.
-- When your apps sit at the top, the clock moves to the bottom, out of their way.
+- When your apps sit at the top, the clock moves to the bottom, out of their way. Or
+  place it yourself: **top, middle or bottom** for a column or row (it steps just above or
+  below the apps if they'd meet, and a side column leaves it the rest of the width), or
+  **inside the arc**, where the clock, date and pills shrink just enough to fit in the
+  curve without touching an icon or the search button.
 - A big clock over your wallpaper, in a font of your choice. Tap it for alarms, the date
   for your calendar. Optional battery and next-alarm readouts.
 - **Weather** next to the date (optional): from Open-Meteo, free and with no account. It
@@ -81,6 +97,9 @@ real apps' icons.*
   jumping, or **by category** (Social & chat, Work, Music, Games...). Categories come
   from what each app declares, or a guess from its name; move any app from its
   long-press menu. Your folders, "Recently installed" and Customize are at the end.
+- **Your own filters**, pinned along the top of the drawer: tap **+**, name it (Daily,
+  Work, Kids...), tick its apps and/or take in a whole category. Tap a filter to show only
+  those apps, tap again (or **All**) to go back. Long-press one to edit, reorder or delete.
 - Work profile apps are included, with a small badge.
 
 **Suggestions** (top of the drawer, while you're not searching)
@@ -118,15 +137,24 @@ On the home screen a folder shows as a little grid of its first four icons.
 Long-press the home screen, or open **Mischief Launcher** from the app drawer. Settings
 open on a short menu: **Look**, **Home screen**, **Under the clock**, **App drawer &
 search**, **Focus mode**, **Notifications & hidden apps**, and **Home app, backup &
-updates**. Each opens its own page, and the look and home pages keep a live preview pinned
-at the top.
+updates**. Each opens its own page, and the look, home and "under the clock" pages keep a
+preview pinned above the list (it never scrolls away): your real home screen in miniature,
+laid out at full size and shrunk, beside a few icons at the exact size home draws them
+("48 dp on your home · shrunk from 64 so all 7 fit").
 
-- **Themes**: 15 one-tap presets that set color, icon look and clock font together:
+- **Themes**: 23 one-tap presets that set two colors, icon look and clock font together:
   Ember, Carnival, Neon, Midnight, Mono, Crimson, Abyss, Synthwave, Phantom, Toxic,
-  Sunset, Gilded, Frost, Sakura, and Wallpaper (takes its accent from your wallpaper).
-- **Wallpapers to match**: seven wallpapers the launcher draws itself in your accent
-  color: Orbit and Eclipse for the arc, Horizon and Dunes for a row, Pillar and Grid for
-  a column, and Halo for anything. Each keeps the busy part away from your apps, and the
+  Sunset, Gilded, Frost, Sakura, Aurora, Vaporwave, Noir, Inferno, Matrix, Royal,
+  Deep Sea, Blood Moon, and Wallpaper (takes its accent from your wallpaper). The second
+  color goes into the matching wallpapers; picking a swatch yourself derives one.
+- **Wallpapers to match**: 16 wallpapers the launcher draws itself in your theme's
+  colors, five made for each layout (listed first for the one you use):
+  - Arc: Orbit, Sunburst, Vinyl, Eclipse, Nebula (all centered on the arc's corner)
+  - Row: Horizon, Skyline, Aurora, Tide, Dunes (the horizon sits just past the row)
+  - Column: Pillar, Prism, Curtain, Rain, Grid (light falls away from the column)
+  - Halo, for anything.
+  Each follows your left / center / right and top / bottom choice and where the clock
+  is (the moon goes across from the apps, the spotlight lands on the clock), and the
   previews show where your icons will sit. Tap one to set it on the home screen, or home
   and lock. Also in the home menu under **Wallpaper**, next to **Choose your own**.
 - **Accent color**: 11 swatches, or "From wallpaper". Tints the search button, arc,
@@ -139,7 +167,7 @@ at the top.
 - **Search**: how see-through the home search button and the drawer's search bar are,
   from clear to solid, and whether the home search button starts typing or just opens
   the drawer.
-- **Clock**: 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
+- **Clock**: where it goes (see above, on the Home screen page), 6 bundled fonts plus 2 system ones, size, left / center / right, stacked
   (hours over minutes) or inline, 12/24-hour, and date / battery / alarm lines.
 - **Weather & today**: weather on or off, the place, units, next event, screen time.
 - **Home layout**: arc, column or row, and where it goes. Tap a spot on the little phone
@@ -257,7 +285,7 @@ app/src/main/java/com/mischief/launcher/
     Categories.kt              drawer categories (unit tested)
     Focus.kt                   focus mode rules and schedule (unit tested)
     IconFit.kt                 icon sizes that fit a row or column (unit tested)
-    WallpaperArt.kt            wallpaper styles, which suit which layout, colors
+    WallpaperArt.kt            wallpaper styles, which suit which layout, two-tone colors
                                (unit tested)
     LauncherPrefs.kt           everything you set up (favorites, folders, settings,
                                launch history), saved as JSON
@@ -266,10 +294,12 @@ app/src/main/java/com/mischief/launcher/
   lock/LockService.kt          the accessibility service behind double-tap to lock
   ui/
     LauncherScreen.kt          home + drawer pager, menus and dialogs wiring
-    HomeScreen.kt              clock, notification pill, swipe-down, search button
-    ThumbArc.kt                the arc: layout in any corner, spin / fling / snap, arc line
+    HomeScreen.kt              clock (and where it goes), notification pill, swipe-down, search button
+    HomePreview.kt             the home screen in miniature, for the settings preview
+    ThumbArc.kt                the arc: layout in any corner, spin / fling / snap, arc line, clock inside
     IconStrip.kt               the column / row layouts and the shared icon button
     DrawerScreen.kt            suggestions, search bar, A–Z list
+    DrawerTags.kt              your own drawer filters: the chip row and the editor
     AlphabetScroller.kt        the letter strip
     Components.kt              app icons (colors, shapes, glow), rows, folders
     Sheets.kt                  long-press menus, folder pop-ups, dialogs

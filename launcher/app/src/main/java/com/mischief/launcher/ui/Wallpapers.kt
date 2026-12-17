@@ -73,6 +73,8 @@ import com.mischief.launcher.data.WallpaperStyle
 import com.mischief.launcher.data.isMadeFor
 import com.mischief.launcher.data.suggestedWallpapers
 import com.mischief.launcher.data.withAlpha
+import com.mischief.launcher.data.mixArgb
+import com.mischief.launcher.data.ClockPlacement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,15 +87,31 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** What a wallpaper needs to know about the home screen: where the apps sit and in what shape. */
-data class WallpaperLayout(val layout: HomeLayout, val h: HAnchor, val v: VAnchor) {
+data class WallpaperLayout(
+    val layout: HomeLayout,
+    val h: HAnchor,
+    val v: VAnchor,
+    val clock: ClockPlacement = ClockPlacement.AUTO,
+) {
     /** The apps' spot as fractions of the screen. */
     val appsX: Float get() = when (h) { HAnchor.LEFT -> 0.12f; HAnchor.CENTER -> 0.5f; HAnchor.RIGHT -> 0.88f }
     val appsY: Float get() = when (v) { VAnchor.TOP -> 0.12f; VAnchor.CENTER -> 0.5f; VAnchor.BOTTOM -> 0.88f }
-    /** Where the clock ends up: on the far side from the apps. */
-    val clockY: Float get() = if (v == VAnchor.TOP) 0.74f else 0.24f
+    /** Where the clock ends up: on the far side from the apps, or where it was put. */
+    val clockY: Float get() = when (clock) {
+        ClockPlacement.TOP -> 0.18f
+        ClockPlacement.MIDDLE -> 0.5f
+        ClockPlacement.BOTTOM -> 0.82f
+        ClockPlacement.IN_ARC -> if (v == VAnchor.TOP) 0.24f else 0.76f
+        ClockPlacement.AUTO -> if (v == VAnchor.TOP) 0.74f else 0.24f
+    }
+    val clockX: Float get() = when {
+        clock == ClockPlacement.IN_ARC -> if (h == HAnchor.LEFT) 0.3f else 0.7f
+        else -> if (h == HAnchor.LEFT) 0.62f else 0.38f
+    }
 
     companion object {
-        fun of(settings: LauncherSettings) = WallpaperLayout(settings.homeLayout, settings.appsH, settings.appsV)
+        fun of(settings: LauncherSettings) =
+            WallpaperLayout(settings.homeLayout, settings.appsH, settings.appsV, effectivePlacement(settings))
     }
 }
 
@@ -145,13 +163,46 @@ fun drawWallpaper(canvas: Canvas, width: Int, height: Int, style: WallpaperStyle
 
     val appsX = where.appsX * w
     val appsY = where.appsY * h
-    val clockX = (if (where.h == HAnchor.LEFT) 0.62f else 0.38f) * w
+    val clockX = where.clockX * w
     val clockY = where.clockY * h
+    // The arc's corner, and which way is "into the screen" from it.
+    val cornerX = if (where.h == HAnchor.LEFT) 0f else w
+    val cornerY = if (where.v == VAnchor.TOP) 0f else h
+    val inX = if (cornerX == 0f) 1f else -1f
+    val inY = if (cornerY == 0f) 1f else -1f
+    // Away from the apps, side to side: where a moon or a light source goes.
+    val farX = when (where.h) { HAnchor.LEFT -> 0.74f * w; HAnchor.RIGHT -> 0.26f * w; HAnchor.CENTER -> 0.72f * w }
+    val random = Random(width * 17 + height * 3 + style.ordinal)
+
+    fun wedge(cx: Float, cy: Float, r: Float, fromDeg: Float, toDeg: Float): Path = Path().apply {
+        moveTo(cx, cy)
+        arcTo(android.graphics.RectF(cx - r, cy - r, cx + r, cy + r), fromDeg, toDeg - fromDeg)
+        close()
+    }
+    // Degrees (Android's: clockwise from 3 o'clock) that cover the quarter facing into the screen.
+    val quarterStart = when {
+        inX > 0 && inY > 0 -> 0f
+        inX < 0 && inY > 0 -> 90f
+        inX < 0 && inY < 0 -> 180f
+        else -> 270f
+    }
+    fun horizonFor(bottomAt: Float, centerAt: Float, topAt: Float) = h * when (where.v) {
+        VAnchor.BOTTOM -> bottomAt
+        VAnchor.CENTER -> centerAt
+        VAnchor.TOP -> topAt
+    }
+    fun sky(toY: Float) {
+        paint.reset()
+        paint.shader = LinearGradient(0f, 0f, 0f, toY, intArrayOf(palette.base, mixArgb(palette.base, palette.second, 0.22f), palette.deep), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, toY, paint)
+        paint.shader = null
+    }
 
     when (style) {
         WallpaperStyle.HALO -> {
             glow(clockX, clockY, s * 1.05f, palette.accent, 0.55f)
             glow(appsX, appsY, s * 0.8f, palette.deep, 0.8f)
+            glow(w - clockX, h - clockY, s * 0.9f, palette.second, 0.3f)
         }
 
         WallpaperStyle.ORBIT -> {
@@ -348,6 +399,300 @@ fun drawWallpaper(canvas: Canvas, width: Int, height: Int, style: WallpaperStyle
                 y += gap
             }
         }
+        WallpaperStyle.SUNBURST -> {
+            // Rays fanning out of the arc's corner, a sun sitting right where the search button is.
+            val reach = kotlin.math.hypot(w, h) * 1.1f
+            val rays = 22
+            for (i in 0 until rays) {
+                val a0 = quarterStart + i * 90f / rays
+                fill(if (i % 2 == 0) palette.accent else palette.second, if (i % 2 == 0) 0.10f else 0.06f)
+                canvas.drawPath(wedge(cornerX, cornerY, reach, a0, a0 + 90f / rays * 0.55f), paint)
+            }
+            glow(cornerX, cornerY, s * 1.35f, palette.second, 0.55f)
+            glow(cornerX, cornerY, s * 0.85f, palette.accent, 0.6f)
+            paint.reset(); paint.isAntiAlias = true
+            paint.shader = RadialGradient(
+                cornerX, cornerY, s * 0.42f,
+                intArrayOf(palette.light, palette.accent, palette.second), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cornerX, cornerY, s * 0.42f, paint)
+            paint.shader = null
+            // One fine ring about where the icons run.
+            stroke(palette.light, 0.35f, s * 0.003f)
+            canvas.drawCircle(cornerX, cornerY, s * 0.78f, paint)
+            stroke(palette.accent, 0.3f, s * 0.02f, blur = s * 0.02f)
+            canvas.drawCircle(cornerX, cornerY, s * 0.78f, paint)
+            stars(40, cornerX, cornerY)
+        }
+
+        WallpaperStyle.VINYL -> {
+            // A record spinning on the arc's corner: grooves, a sheen and a two-tone label.
+            val r = s * 1.32f
+            glow(cornerX, cornerY, r * 1.25f, palette.accent, 0.35f)
+            paint.reset(); paint.isAntiAlias = true
+            paint.shader = RadialGradient(cornerX, cornerY, r, intArrayOf(0xFF111111.toInt(), 0xFF050505.toInt()), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cornerX, cornerY, r, paint)
+            paint.shader = null
+            var gr = s * 0.36f
+            var k = 0
+            while (gr < r) {
+                stroke(palette.light, if (k % 9 == 0) 0.12f else 0.045f, s * 0.0016f)
+                canvas.drawCircle(cornerX, cornerY, gr, paint)
+                gr += s * 0.011f
+                k++
+            }
+            // Light catching the grooves.
+            for ((from, span) in listOf(18f to 14f, 58f to 9f)) {
+                fill(palette.light, 0.07f)
+                canvas.drawPath(wedge(cornerX, cornerY, r, quarterStart + from, quarterStart + from + span), paint)
+            }
+            stroke(palette.accent, 0.8f, s * 0.006f, blur = s * 0.01f)
+            canvas.drawCircle(cornerX, cornerY, r, paint)
+            paint.reset(); paint.isAntiAlias = true
+            paint.shader = LinearGradient(
+                cornerX - s * 0.33f, cornerY - s * 0.33f, cornerX + s * 0.33f, cornerY + s * 0.33f,
+                palette.accent, palette.second, Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cornerX, cornerY, s * 0.33f, paint)
+            paint.shader = null
+            stroke(palette.light, 0.5f, s * 0.003f)
+            canvas.drawCircle(cornerX, cornerY, s * 0.28f, paint)
+        }
+
+        WallpaperStyle.NEBULA -> {
+            // Soft clouds of both colors drifting away from the corner, with bright stars.
+            repeat(9) { i ->
+                val t = 0.25f + random.nextFloat() * 0.75f
+                val x = cornerX + inX * w * t * (0.4f + random.nextFloat() * 0.8f)
+                val y = cornerY + inY * h * (0.3f + random.nextFloat() * 0.7f)
+                glow(x, y, s * (0.35f + random.nextFloat() * 0.55f), if (i % 3 == 0) palette.accent else palette.second, 0.22f + random.nextFloat() * 0.2f)
+            }
+            glow(clockX, clockY, s * 0.6f, palette.light, 0.12f)
+            stars(180, cornerX, cornerY)
+            repeat(7) {
+                val x = random.nextFloat() * w
+                val y = random.nextFloat() * h
+                if (kotlin.math.hypot(x - cornerX, y - cornerY) < s * 0.8f) return@repeat
+                glow(x, y, s * 0.04f, palette.light, 0.8f)
+                stroke(palette.light, 0.5f, s * 0.002f)
+                canvas.drawLine(x - s * 0.03f, y, x + s * 0.03f, y, paint)
+                canvas.drawLine(x, y - s * 0.03f, x, y + s * 0.03f, paint)
+            }
+            // The corner itself stays quiet so the icons read.
+            glow(cornerX, cornerY, s * 0.9f, 0xFF000000.toInt(), 0.7f)
+        }
+
+        WallpaperStyle.SKYLINE -> {
+            // A city at night, its street line just above a bottom row (or low under a top one).
+            val horizonY = horizonFor(0.8f, 0.64f, 0.9f)
+            sky(horizonY)
+            stars(50, farX, h * 0.2f)
+            glow(farX, h * 0.2f, s * 0.5f, palette.light, 0.25f)
+            fill(palette.light, 0.95f)
+            canvas.drawCircle(farX, h * 0.2f, s * 0.06f, paint)
+            fill(mixArgb(palette.base, palette.second, 0.15f))
+            canvas.drawCircle(farX + s * 0.025f, h * 0.2f - s * 0.012f, s * 0.052f, paint)
+            glow(w / 2, horizonY, s * 0.9f, palette.accent, 0.35f)
+            // Two layers: far (lighter, shorter), then near.
+            for (layer in 0..1) {
+                var x = -random.nextFloat() * w * 0.05f
+                while (x < w) {
+                    val bw = w * (0.06f + random.nextFloat() * 0.08f)
+                    val bh = s * (if (layer == 0) 0.18f + random.nextFloat() * 0.25f else 0.1f + random.nextFloat() * 0.38f)
+                    val top = horizonY - bh
+                    fill(if (layer == 0) mixArgb(palette.deep, 0xFF000000.toInt(), 0.35f) else 0xFF050507.toInt())
+                    canvas.drawRect(x, top, x + bw, horizonY, paint)
+                    if (layer == 1 && random.nextFloat() < 0.3f) canvas.drawRect(x + bw * 0.45f, top - s * 0.05f, x + bw * 0.5f, top, paint)
+                    if (layer == 1) {
+                        var wy = top + s * 0.02f
+                        while (wy < horizonY - s * 0.02f) {
+                            var wx = x + bw * 0.15f
+                            while (wx < x + bw * 0.85f) {
+                                if (random.nextFloat() < 0.28f) {
+                                    fill(if (random.nextFloat() < 0.7f) palette.light else palette.accent, 0.35f + random.nextFloat() * 0.5f)
+                                    canvas.drawRect(wx, wy, wx + s * 0.008f, wy + s * 0.011f, paint)
+                                }
+                                wx += s * 0.018f
+                            }
+                            wy += s * 0.024f
+                        }
+                    }
+                    x += bw + w * 0.004f
+                }
+            }
+            fill(0xFF000000.toInt())
+            canvas.drawRect(0f, horizonY, w, h, paint)
+            stroke(palette.accent, 0.7f, s * 0.004f, blur = s * 0.008f)
+            canvas.drawLine(0f, horizonY, w, horizonY, paint)
+            // Reflections on wet streets.
+            repeat(60) {
+                val x = random.nextFloat() * w
+                val y = horizonY + random.nextFloat() * (h - horizonY) * 0.5f
+                stroke(if (random.nextBoolean()) palette.accent else palette.light, 0.08f + random.nextFloat() * 0.12f, s * 0.004f)
+                canvas.drawLine(x, y, x, y + s * (0.01f + random.nextFloat() * 0.05f), paint)
+            }
+        }
+
+        WallpaperStyle.AURORA -> {
+            // Curtains of light over a mountain ridge that the row sits under.
+            val horizonY = horizonFor(0.78f, 0.68f, 0.9f)
+            sky(horizonY)
+            stars(110, w / 2, h * 0.35f)
+            val bandY = if (where.v == VAnchor.TOP) h * 0.42f else h * 0.24f
+            val step = w / 150f
+            var x = 0f
+            while (x <= w) {
+                val t = x / w
+                for ((k, color) in listOf(palette.accent, palette.second).withIndex()) {
+                    val top = bandY + s * 0.12f * sin(t * 5.2f + k * 1.4f) + s * 0.05f * sin(t * 13f + k)
+                    val len = s * (0.28f + 0.14f * sin(t * 7f + k * 2f).let { it * it })
+                    paint.reset(); paint.isAntiAlias = true
+                    paint.strokeWidth = step * 1.1f
+                    paint.shader = LinearGradient(
+                        x, top, x, top + len,
+                        intArrayOf(withAlpha(color, 0f), withAlpha(color, 0.38f), withAlpha(color, 0f)),
+                        floatArrayOf(0f, 0.25f, 1f), Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawLine(x, top, x, top + len, paint)
+                }
+                x += step
+            }
+            paint.shader = null
+            for ((layer, lift) in listOf(0.14f, 0.06f).withIndex()) {
+                val ridge = Path().apply {
+                    moveTo(0f, h)
+                    var rx = 0f
+                    var ry = horizonY - s * lift
+                    lineTo(0f, ry)
+                    while (rx < w) {
+                        rx += w * (0.06f + random.nextFloat() * 0.1f)
+                        ry = horizonY - s * lift * (0.3f + random.nextFloat() * 1.4f)
+                        lineTo(rx, ry)
+                    }
+                    lineTo(w, h)
+                    close()
+                }
+                fill(if (layer == 0) mixArgb(palette.deep, 0xFF000000.toInt(), 0.5f) else 0xFF030304.toInt())
+                canvas.drawPath(ridge, paint)
+            }
+            fill(0xFF030304.toInt())
+            canvas.drawRect(0f, horizonY, w, h, paint)
+        }
+
+        WallpaperStyle.TIDE -> {
+            // Moonlight on open water; the moon is across from the apps.
+            val horizonY = horizonFor(0.6f, 0.56f, 0.42f)
+            sky(horizonY)
+            stars(70, farX, h * 0.2f)
+            val moonY = horizonY - s * 0.42f
+            glow(farX, moonY, s * 0.7f, palette.accent, 0.4f)
+            fill(palette.light)
+            canvas.drawCircle(farX, moonY, s * 0.09f, paint)
+            paint.reset()
+            paint.shader = LinearGradient(0f, horizonY, 0f, h, intArrayOf(palette.deep, mixArgb(palette.second, 0xFF000000.toInt(), 0.8f), 0xFF000000.toInt()), null, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, horizonY, w, h, paint)
+            paint.shader = null
+            // Little waves everywhere, and a path of light under the moon.
+            var y = horizonY + s * 0.01f
+            var row = 0
+            while (y < h) {
+                val depth = (y - horizonY) / (h - horizonY)
+                repeat(10) {
+                    val x = random.nextFloat() * w
+                    stroke(palette.light, 0.05f + 0.05f * (1f - depth), s * 0.002f)
+                    canvas.drawLine(x, y, x + s * (0.02f + depth * 0.08f), y, paint)
+                }
+                val spread = s * (0.05f + depth * 0.35f)
+                repeat(3) {
+                    val x = farX + (random.nextFloat() * 2f - 1f) * spread
+                    stroke(if (row % 3 == 0) palette.accent else palette.light, 0.55f * (1f - depth * 0.7f), s * (0.003f + depth * 0.004f))
+                    canvas.drawLine(x - spread * 0.15f, y, x + spread * 0.15f, y, paint)
+                }
+                y += s * (0.008f + depth * 0.03f)
+                row++
+            }
+            stroke(palette.light, 0.6f, s * 0.002f)
+            canvas.drawLine(0f, horizonY, w, horizonY, paint)
+        }
+
+        WallpaperStyle.RAIN -> {
+            // Streaks of rain, thickest away from the column; a lit window of air by the clock.
+            val colX = where.appsX * w
+            glow(clockX, clockY, s * 0.95f, palette.second, 0.5f)
+            glow(clockX, clockY, s * 0.5f, palette.accent, 0.3f)
+            repeat(520) {
+                val x = random.nextFloat() * w
+                val away = (kotlin.math.abs(x - colX) / w).coerceIn(0f, 1f)
+                if (random.nextFloat() > 0.25f + away * 1.4f) return@repeat
+                val y = random.nextFloat() * h
+                val len = s * (0.03f + random.nextFloat() * 0.09f)
+                val accentDrop = random.nextFloat() < 0.15f
+                stroke(if (accentDrop) palette.accent else palette.light, (0.08f + random.nextFloat() * 0.25f) * (0.4f + away), s * 0.0022f)
+                canvas.drawLine(x, y, x - len * 0.12f, y + len, paint)
+            }
+            // Splashes along the bottom.
+            paint.reset()
+            paint.shader = LinearGradient(0f, h * 0.85f, 0f, h, withAlpha(palette.accent, 0f), withAlpha(palette.accent, 0.22f), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, h * 0.85f, w, h, paint)
+            paint.shader = null
+        }
+
+        WallpaperStyle.CURTAIN -> {
+            // Stage curtains in folds, a spotlight where the clock is, shadow on the apps' side.
+            paint.reset()
+            val fold = w * 0.085f
+            paint.shader = LinearGradient(
+                0f, 0f, fold, 0f,
+                intArrayOf(mixArgb(palette.second, 0xFF000000.toInt(), 0.82f), mixArgb(palette.second, 0xFF000000.toInt(), 0.55f), mixArgb(palette.second, 0xFF000000.toInt(), 0.9f)),
+                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.MIRROR,
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+            glow(clockX, clockY, s * 1.0f, palette.accent, 0.45f)
+            glow(clockX, clockY, s * 0.45f, palette.light, 0.25f)
+            // The column's side falls into shadow so the icons stand out.
+            if (where.h != HAnchor.CENTER) {
+                val colX = where.appsX * w
+                paint.reset()
+                paint.shader = LinearGradient(colX, 0f, w / 2, 0f, 0xD0000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, w, h, paint)
+                paint.shader = null
+            }
+            // Gold trim along the top.
+            stroke(palette.accent, 0.6f, s * 0.006f, blur = s * 0.006f)
+            canvas.drawLine(0f, h * 0.035f, w, h * 0.035f, paint)
+        }
+
+        WallpaperStyle.PRISM -> {
+            // A beam split into colors, fanning out from the column across the screen.
+            val ox = when (where.h) { HAnchor.LEFT -> w * 0.1f; HAnchor.RIGHT -> w * 0.9f; HAnchor.CENTER -> w * 0.5f }
+            val oy = if (where.h == HAnchor.CENTER) (if (where.v == VAnchor.TOP) h * 1.02f else -h * 0.02f) else h * 0.5f
+            val facing = when {
+                where.h == HAnchor.LEFT -> 0f
+                where.h == HAnchor.RIGHT -> 180f
+                where.v == VAnchor.TOP -> 270f
+                else -> 90f
+            }
+            val reach = kotlin.math.hypot(w, h) * 1.2f
+            val bands = 7
+            val spread = if (where.h == HAnchor.CENTER) 70f else 56f
+            paint.reset(); paint.isAntiAlias = true
+            for (i in 0 until bands) {
+                val t = i / (bands - 1f)
+                val color = if (t < 0.5f) mixArgb(palette.accent, palette.light, t * 2f) else mixArgb(palette.light, palette.second, (t - 0.5f) * 2f)
+                val from = facing - spread / 2 + i * spread / bands
+                paint.reset(); paint.isAntiAlias = true
+                paint.shader = RadialGradient(ox, oy, reach, intArrayOf(withAlpha(color, 0.3f), withAlpha(color, 0.12f), withAlpha(color, 0f)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+                paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
+                canvas.drawPath(wedge(ox, oy, reach, from, from + spread / bands * 0.9f), paint)
+            }
+            paint.reset()
+            stroke(palette.light, 0.8f, s * 0.004f, blur = s * 0.006f)
+            val back = Math.toRadians((facing + 180f).toDouble())
+            canvas.drawLine(ox, oy, ox + (kotlin.math.cos(back) * reach).toFloat(), oy + (kotlin.math.sin(back) * reach).toFloat(), paint)
+            glow(ox, oy, s * 0.25f, palette.light, 0.6f)
+            stars(40, ox, oy)
+        }
     }
 
     // A gentle vignette so the edges, where icons and the status bar sit, stay dark.
@@ -484,7 +829,8 @@ private fun layoutName(layout: HomeLayout) = when (layout) {
 /** Every wallpaper style in the current accent, the ones made for the current layout first. Tap one to set it. */
 @Composable
 fun WallpaperGallery(settings: LauncherSettings, accent: Color, modifier: Modifier = Modifier) {
-    val palette = remember(accent) { WallpaperPalette.from(accent.toArgb()) }
+    val second = if (settings.accentFromWallpaper) 0 else settings.accent2
+    val palette = remember(accent, second) { WallpaperPalette.from(accent.toArgb(), second) }
     val where = WallpaperLayout.of(settings)
     var chosen by remember { mutableStateOf<WallpaperStyle?>(null) }
     LazyRow(

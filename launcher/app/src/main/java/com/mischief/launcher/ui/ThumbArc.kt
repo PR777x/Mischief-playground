@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker1D
@@ -77,6 +80,10 @@ fun ThumbArc(
     onFolderLongClick: (HomeEntry.FolderEntry) -> Unit,
     modifier: Modifier = Modifier,
     pivotContent: @Composable () -> Unit = {},
+    /** Whether [pivotContent] shows anything (the inner content keeps clear of it). */
+    hasPivot: Boolean = true,
+    /** Drawn inside the curve (the clock), shrunk just enough to stay clear of the icons. */
+    innerContent: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -249,6 +256,38 @@ fun ThumbArc(
             }
         }
 
+        if (innerContent != null) {
+            val margin = with(density) { 16.dp.toPx() }
+            val pivotGap = with(density) { (if (hasPivot) 29.dp + 14.dp else 10.dp).toPx() }
+            val inner = (radius - iconPx * 0.8f).coerceAtLeast(iconPx)
+            Layout(content = innerContent, modifier = Modifier.matchParentSize()) { measurables, cs ->
+                // Canonical: the text's bottom-right corner sits by the pivot, above the search button.
+                val right = w - margin
+                val bottom = pivot.y - pivotGap
+                val maxW = (right - (pivot.x - inner)).coerceAtLeast(1f).roundToInt()
+                val placeables = measurables.map { it.measure(Constraints(maxWidth = maxW)) }
+                val cw = placeables.maxOfOrNull { it.width } ?: 0
+                val ch = placeables.sumOf { it.height }
+                val s = innerScale(cw.toFloat(), ch.toFloat(), right, bottom, pivot, inner)
+                layout(cs.maxWidth, cs.maxHeight) {
+                    val left = right - cw * s
+                    val top = bottom - ch * s
+                    val x0 = if (mirrorX) w - right else left
+                    val y0 = if (mirrorY) h - bottom else top
+                    var y = 0f
+                    placeables.forEach { p ->
+                        val dx = if (mirrorX) 0 else cw - p.width
+                        p.placeWithLayer((x0 + dx * s).roundToInt(), (y0 + y * s).roundToInt()) {
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        }
+                        y += p.height
+                    }
+                }
+            }
+        }
+
         // The pivot: the arc wraps around whatever goes here.
         Box(
             Modifier.offset {
@@ -259,6 +298,27 @@ fun ThumbArc(
             Box(Modifier.offset(x = (-29).dp, y = (-29).dp).size(58.dp)) { pivotContent() }
         }
     }
+}
+
+/**
+ * The largest scale (up to 1) at which a [width] x [height] block whose bottom-right corner is
+ * at ([right], [bottom]) keeps every corner within [inner] of the [pivot]: inside the arc.
+ */
+internal fun innerScale(width: Float, height: Float, right: Float, bottom: Float, pivot: Offset, inner: Float): Float {
+    fun inside(x: Float, y: Float) = hypot(x - pivot.x, y - pivot.y) <= inner
+    fun fits(s: Float): Boolean {
+        val left = right - width * s
+        val top = bottom - height * s
+        return inside(left, top) && inside(left, bottom) && inside(right, top) && inside(right, bottom)
+    }
+    if (width <= 0f || height <= 0f || fits(1f)) return 1f
+    var lo = 0.2f
+    var hi = 1f
+    repeat(18) {
+        val mid = (lo + hi) / 2
+        if (fits(mid)) lo = mid else hi = mid
+    }
+    return lo
 }
 
 private class ArcGeometry(

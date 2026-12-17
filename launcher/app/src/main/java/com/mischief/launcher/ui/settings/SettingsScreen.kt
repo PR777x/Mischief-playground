@@ -20,6 +20,7 @@ import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.ui.ArrangeHomeSheet
 import com.mischief.launcher.ui.HomeArea
+import com.mischief.launcher.ui.HomeMiniature
 import com.mischief.launcher.ui.HomeEntry
 import com.mischief.launcher.data.IconFit
 import androidx.compose.ui.platform.LocalConfiguration
@@ -58,6 +59,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -130,6 +132,8 @@ import com.mischief.launcher.data.ClockFont
 import com.mischief.launcher.data.ClockFormat
 import com.mischief.launcher.data.HAnchor
 import com.mischief.launcher.data.HomeLayout
+import com.mischief.launcher.data.ClockPlacement
+import com.mischief.launcher.ui.effectivePlacement
 import com.mischief.launcher.data.IconColor
 import com.mischief.launcher.data.IconShape
 import com.mischief.launcher.data.LauncherSettings
@@ -236,6 +240,16 @@ fun SettingsScreen(onBack: () -> Unit) {
         val byKey = entries.associateBy { it.key }
         (state.home.mapNotNull { byKey[it] } + entries).distinctBy { it.key }.take(5)
     }
+    val homeEntries = remember(entries, state.home, state.folders) {
+        val byKey = entries.associateBy { it.key }
+        state.home.mapNotNull { key ->
+            if (key.startsWith(FOLDER_PREFIX)) {
+                state.folders.find { FOLDER_PREFIX + it.id == key }?.let { f -> HomeEntry.FolderEntry(f, f.apps.mapNotNull { byKey[it] }) }
+            } else {
+                byKey[key]?.let { HomeEntry.App(it) }
+            }
+        }
+    }
     val hiddenApps = remember(entries, state.hidden) { entries.filter { it.key in state.hidden } }
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
@@ -260,7 +274,16 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+      Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        // Pinned above the list, so the result stays in view while you change things below.
+        if (page == null || page == SettingsPage.LOOK || page == SettingsPage.HOME || page == SettingsPage.TODAY) {
+            LivePreview(s, homeEntries.ifEmpty { previewApps.map { HomeEntry.App(it) } })
+        }
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            state = listState,
+            contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
+        ) {
             if (!isDefault && page == null) {
                 item {
                     DefaultLauncherCard(
@@ -282,7 +305,6 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             when (page) {
                 null -> {
-                    item { LivePreview(s, previewApps) }
                     item { MenuRow(Icons.Default.Star, "Look", "Theme, wallpapers, accent color, icons, clock") { page = SettingsPage.LOOK } }
                     item { MenuRow(Icons.Default.Home, "Home screen", "Arc, column or row, icon size, search button, widget, gestures") { page = SettingsPage.HOME } }
                     item { MenuRow(Icons.Default.DateRange, "Under the clock", "Weather, next event, screen time") { page = SettingsPage.TODAY } }
@@ -303,7 +325,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { Spacer(Modifier.height(24.dp)) }
                 }
                 SettingsPage.LOOK -> {
-                    stickyHeader { LivePreview(s, previewApps) }
             // ---- Theme
             item { SectionHeader("Theme") }
             item {
@@ -319,7 +340,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     selected = s.accent,
                     fromWallpaper = s.accentFromWallpaper,
                     wallpaperColor = remember { wallpaperAccent(context) },
-                    onPick = { c -> update { it.copy(accent = c.toArgb(), accentFromWallpaper = false) } },
+                    onPick = { c -> update { it.copy(accent = c.toArgb(), accent2 = 0, accentFromWallpaper = false) } },
                     onWallpaper = { update { it.copy(accentFromWallpaper = true) } },
                 )
             }
@@ -394,7 +415,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { Spacer(Modifier.height(24.dp)) }
                 }
                 SettingsPage.HOME -> {
-                    stickyHeader { LivePreview(s, previewApps) }
             // ---- Home
             item { SectionHeader("Home layout") }
             item {
@@ -421,6 +441,20 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item {
                 PositionPicker(s.homeLayout, s.appsH, s.appsV) { h, v -> update { it.copy(appsH = h, appsV = v) } }
+            }
+            item {
+                val arc = s.homeLayout == HomeLayout.ARC
+                val options = if (arc) listOf(ClockPlacement.AUTO, ClockPlacement.IN_ARC)
+                else listOf(ClockPlacement.AUTO, ClockPlacement.TOP, ClockPlacement.MIDDLE, ClockPlacement.BOTTOM)
+                ChoiceRow("Clock", options, effectivePlacement(s), {
+                    when (it) {
+                        ClockPlacement.AUTO -> if (arc) "Above the arc" else "Away from the apps"
+                        ClockPlacement.IN_ARC -> "Inside the arc"
+                        ClockPlacement.TOP -> "Top"
+                        ClockPlacement.MIDDLE -> "Middle"
+                        ClockPlacement.BOTTOM -> "Bottom"
+                    }
+                }) { v -> update { it.copy(clockPlacement = v) } }
             }
             item { SliderRow("Icon size", s.iconSize, IconFit.SLIDER_MIN..IconFit.SLIDER_MAX, { "${it.toInt()} dp" }) { v -> update { it.copy(iconSize = v) } } }
             if (s.homeLayout != HomeLayout.ARC) {
@@ -503,7 +537,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { Spacer(Modifier.height(24.dp)) }
                 }
                 SettingsPage.TODAY -> {
-                    stickyHeader { LivePreview(s, previewApps) }
             // ---- Weather and today
             item { SectionHeader("Weather & today") }
             item {
@@ -773,6 +806,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
         }
+      }
     }
 
     if (showPlaceDialog) {
@@ -829,33 +863,39 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 }
 
-/** The clock and a few icons drawn with the current settings, pinned while you scroll. */
+/**
+ * Your home screen in miniature (laid out at full size, then shrunk) beside a few icons at
+ * the exact size home draws them after fitting. Pinned above the list while you scroll.
+ */
 @Composable
-private fun LivePreview(settings: LauncherSettings, apps: List<AppEntry>) {
+private fun LivePreview(settings: LauncherSettings, entries: List<HomeEntry>) {
     val accent = MaterialTheme.colorScheme.primary
-    Box(Modifier.background(Color.Black).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(listOf(accent.copy(alpha = 0.35f), Color(0xFF0B0B0B), Color(0xFF1A1A1A))),
-                    RoundedCornerShape(24.dp),
-                )
-                .padding(vertical = 16.dp),
-        ) {
-            ClockHeader(
-                settings.copy(clockSize = settings.clockSize * 0.55f),
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                interactive = false,
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
-            ) {
-                apps.forEachIndexed { i, app ->
-                    AppIcon(app.app, settings, (settings.iconSize * 0.85f).dp, showDot = i == 1)
+    val wallpaper = Brush.verticalGradient(listOf(accent.copy(alpha = 0.45f), Color(0xFF101010), Color(0xFF050505)))
+    Row(
+        Modifier.fillMaxWidth().background(Color.Black).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HomeMiniature(settings, entries, wallpaper, height = 216.dp)
+        Spacer(Modifier.width(16.dp))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val actual = HomeArea.iconSize.takeIf { it > 0f } ?: settings.iconSize
+            val gap = 12.dp
+            val fit = ((maxWidth + gap) / (actual.dp + gap)).toInt().coerceIn(1, 4)
+            Column {
+                Text("Actual size", color = Subtle, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    entries.filterIsInstance<HomeEntry.App>().take(fit).forEachIndexed { i, e ->
+                        AppIcon(e.entry.app, settings, actual.dp, showDot = i == 1)
+                    }
                 }
+                Spacer(Modifier.height(10.dp))
+                val shrunk = settings.homeLayout != HomeLayout.ARC && actual < settings.iconSize - 0.5f
+                Text(
+                    "${actual.toInt()} dp on your home" + if (shrunk) "\nShrunk from ${settings.iconSize.toInt()} so all ${entries.size} fit" else "",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                )
             }
         }
     }
@@ -888,7 +928,8 @@ private fun PresetCard(name: String, look: LauncherSettings, onClick: () -> Unit
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
             Box(
                 Modifier.size(12.dp).background(
-                    if (look.accentFromWallpaper) Brush.sweepGradient(AccentSwatches) else Brush.linearGradient(listOf(accent, accent)),
+                    if (look.accentFromWallpaper) Brush.sweepGradient(AccentSwatches)
+                    else Brush.linearGradient(listOf(accent, if (look.accent2 != 0) Color(look.accent2) else accent)),
                     CircleShape,
                 ),
             )

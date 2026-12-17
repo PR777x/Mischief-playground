@@ -319,6 +319,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onFolderLongClick = { folderMenuId = it.folder.id },
                     onRecentClick = { showRecent = true },
                     onSettingsClick = { LauncherActions.openSettings(context) },
+                    tags = state.tags,
+                    onSaveTag = prefs::saveTag,
+                    onDeleteTag = prefs::deleteTag,
+                    onMoveTag = prefs::moveTag,
                 )
             }
         }

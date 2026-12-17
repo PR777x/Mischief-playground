@@ -83,6 +83,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mischief.launcher.data.AppCategory
+import com.mischief.launcher.data.DrawerTag
 import com.mischief.launcher.data.DrawerView
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.notifications.AppNotification
@@ -184,9 +185,18 @@ fun DrawerScreen(
     onFolderLongClick: (HomeEntry.FolderEntry) -> Unit,
     onRecentClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    /** The user's own filters, pinned above the list. */
+    tags: List<DrawerTag> = emptyList(),
+    onSaveTag: (id: String?, name: String, apps: List<String>, category: String?) -> String = { _, _, _, _ -> "" },
+    onDeleteTag: (String) -> Unit = {},
+    onMoveTag: (String, Int) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingTag by remember { mutableStateOf<DrawerTag?>(null) }
+    var creatingTag by remember { mutableStateOf(false) }
+    val activeTag = tags.firstOrNull { it.id == selectedTag }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
@@ -204,15 +214,21 @@ fun DrawerScreen(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (query.isEmpty()) dropSearchFocus() }
 
-    val model = remember(entries, folders, query, usage, focusHidden, settings.drawerView) {
-        if (query.isBlank()) browseModel(entries.filter { it.key !in focusHidden }, folders, settings.drawerView)
-        else searchModel(entries, folders, query, usage)
+    val model = remember(entries, folders, query, usage, focusHidden, settings.drawerView, activeTag) {
+        val visible = entries.filter { it.key !in focusHidden }
+        when {
+            query.isNotBlank() -> searchModel(entries, folders, query, usage)
+            activeTag != null -> browseModel(visible.inTag(activeTag), emptyList(), settings.drawerView)
+            else -> browseModel(visible, folders, settings.drawerView)
+        }
     }
+    val showInsights = query.isBlank() && activeTag == null && insights != null
 
     // Leaving the drawer: start fresh next time.
     LaunchedEffect(isActive) {
         if (!isActive) {
             query = ""
+            selectedTag = null
             dropSearchFocus()
             listState.scrollToItem(0)
         }
@@ -269,6 +285,19 @@ fun DrawerScreen(
             .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
     ) {
+        if (query.isBlank()) {
+            TagChipRow(
+                tags = tags,
+                selected = activeTag?.id,
+                onSelect = { id ->
+                    selectedTag = id
+                    scope.launch { listState.scrollToItem(0) }
+                },
+                onEdit = { editingTag = it },
+                onNew = { creatingTag = true },
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Row(Modifier.fillMaxSize()) {
                 LazyColumn(
@@ -279,7 +308,7 @@ fun DrawerScreen(
                     contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp),
                 ) {
                     // Suggestions sit above the A–Z list, and only while not searching.
-                    if (query.isBlank() && insights != null) {
+                    if (showInsights && insights != null) {
                         insights.update?.let { update ->
                             item(key = "insight-update") {
                                 UpdateCard(update, insights.updateStatus) { insightActions.onInstallUpdate(update) }
@@ -337,7 +366,7 @@ fun DrawerScreen(
                             activeLetter = letter
                             val index = letter?.let { model.letterIndex[it] }
                             // Insight cards and the A-Z / Categories switch sit above the list.
-                            val offset = (insights?.itemCount ?: 0) + 1
+                            val offset = (if (showInsights) insights?.itemCount ?: 0 else 0) + 1
                             if (index != null) scope.launch { listState.scrollToItem(index + offset) }
                         },
                         modifier = Modifier.width(36.dp).fillMaxHeight().padding(vertical = 24.dp),
@@ -348,6 +377,35 @@ fun DrawerScreen(
         }
         if (query.isBlank() && suggestions.isNotEmpty()) {
             SuggestionRow(suggestions, settings, onAppClick, onAppLongClick)
+        }
+        editingTag?.let { tag ->
+            TagEditorSheet(
+                tag = tag,
+                entries = entries,
+                settings = settings,
+                onSave = { name, apps, category -> onSaveTag(tag.id, name, apps, category); editingTag = null },
+                onDelete = {
+                    onDeleteTag(tag.id)
+                    if (selectedTag == tag.id) selectedTag = null
+                    editingTag = null
+                },
+                onMove = { by -> onMoveTag(tag.id, by) },
+                onDismiss = { editingTag = null },
+            )
+        }
+        if (creatingTag) {
+            TagEditorSheet(
+                tag = null,
+                entries = entries,
+                settings = settings,
+                onSave = { name, apps, category ->
+                    selectedTag = onSaveTag(null, name, apps, category)
+                    creatingTag = false
+                },
+                onDelete = null,
+                onMove = null,
+                onDismiss = { creatingTag = false },
+            )
         }
         SearchField(
             query = query,

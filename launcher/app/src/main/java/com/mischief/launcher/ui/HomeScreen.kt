@@ -62,6 +62,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFormat
+import com.mischief.launcher.data.ClockPlacement
+import com.mischief.launcher.data.HAnchor
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Constraints
 import com.mischief.launcher.data.HomeLayout
 import com.mischief.launcher.data.IconFit
 import androidx.compose.ui.platform.LocalConfiguration
@@ -107,6 +112,8 @@ fun HomeScreen(
     /** "Focus on · until 17:00" while focus mode is on, else null. */
     focusStatus: String? = null,
     onFocusClick: () -> Unit = {},
+    /** A settings preview: no live widget, nothing to tap. */
+    preview: Boolean = false,
 ) {
     val density = LocalDensity.current
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
@@ -139,27 +146,40 @@ fun HomeScreen(
             Column(Modifier.fillMaxWidth().height(pageHeight).systemBarsPadding()) {
                 // Apps along the top push the clock down to the bottom, out of their way.
                 val appsOnTop = settings.appsV == VAnchor.TOP
-                val clock: @Composable () -> Unit = {
-                    ClockHeader(settings, Modifier.fillMaxWidth().padding(horizontal = 28.dp))
-                    if (peek != null && settings.showNotificationPeek) {
-                        PeekPill(
-                            peek = peek,
-                            settings = settings,
-                            onClick = { onPeekClick(peek) },
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp).align(settings.clockAlign.horizontal),
+                val placement = effectivePlacement(settings)
+                val inArc = placement == ClockPlacement.IN_ARC
+                // The clock with peek and focus under it; the widget and the empty hint follow.
+                val clockBlock: @Composable (align: ClockAlign, fill: Boolean) -> Unit = { align, fill ->
+                    val horizontal = align.horizontal
+                    Column(if (fill) Modifier.fillMaxWidth() else Modifier, horizontalAlignment = horizontal) {
+                        ClockHeader(
+                            if (align == settings.clockAlign) settings else settings.copy(clockAlign = align),
+                            if (fill) Modifier.fillMaxWidth().padding(horizontal = 28.dp) else Modifier,
+                            fillWidth = fill,
                         )
+                        if (peek != null && settings.showNotificationPeek) {
+                            PeekPill(
+                                peek = peek,
+                                settings = settings,
+                                onClick = { onPeekClick(peek) },
+                                modifier = Modifier.padding(horizontal = if (fill) 24.dp else 0.dp, vertical = 10.dp),
+                            )
+                        }
+                        if (focusStatus != null) {
+                            FocusPill(
+                                text = focusStatus,
+                                onClick = onFocusClick,
+                                modifier = Modifier.padding(horizontal = if (fill) 24.dp else 0.dp, vertical = 6.dp),
+                            )
+                        }
                     }
-                    if (focusStatus != null) {
-                        FocusPill(
-                            text = focusStatus,
-                            onClick = onFocusClick,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).align(settings.clockAlign.horizontal),
-                        )
-                    }
+                }
+                val extras: @Composable () -> Unit = {
                     HomeWidget(
                         settings = settings,
                         onLongPress = onWidgetLongPress,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        preview = preview,
                     )
                     if (entries.isEmpty()) {
                         Text(
@@ -169,35 +189,26 @@ fun HomeScreen(
                         )
                     }
                 }
-                if (!appsOnTop) {
-                    Spacer(Modifier.height(pageHeight * 0.07f))
-                    clock()
+                val clock: @Composable () -> Unit = {
+                    if (!inArc) clockBlock(settings.clockAlign, true)
+                    extras()
                 }
                 val search: (@Composable () -> Unit)? =
                     if (settings.showSearchButton) ({ SearchButton(settings.homeSearchAlpha, onSearchClick) }) else null
-                val appsArea = Modifier.weight(1f).fillMaxWidth()
-                when (settings.homeLayout) {
-                    HomeLayout.ARC -> ThumbArc(
-                        entries = entries,
-                        settings = settings,
-                        notifications = notifications,
-                        onAppClick = onAppClick,
-                        onAppLongClick = onAppLongClick,
-                        onFolderClick = onFolderClick,
-                        onFolderLongClick = onFolderLongClick,
-                        modifier = appsArea,
-                        pivotContent = { search?.invoke() },
-                    )
-                    HomeLayout.COLUMN, HomeLayout.ROW -> BoxWithConstraints(appsArea.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                val strip: @Composable (Modifier) -> Unit = { mod ->
+                    BoxWithConstraints(mod.padding(horizontal = 10.dp, vertical = 6.dp)) {
                         val vertical = settings.homeLayout == HomeLayout.COLUMN
                         // The space the strip measured, never more than the screen itself allows.
                         val screen = LocalConfiguration.current
                         val available = if (vertical) maxHeight.value
                         else min(maxWidth.value, screen.screenWidthDp - 20f)
-                        SideEffect { if (vertical) HomeArea.columnLength = available else HomeArea.rowLength = available }
                         val requested = settings.iconSize
                         // Always fit: the chosen size is the largest icons get, never wider than the screen.
                         val icon = IconFit.fitSize(entries.size, search != null, available, requested)
+                        SideEffect {
+                            if (vertical) HomeArea.columnLength = available else HomeArea.rowLength = available
+                            HomeArea.iconSize = icon
+                        }
                         // Still too many at the smallest size: scroll, but show only whole icons.
                         val visible = IconFit.wholeIcons(search != null, available, icon)
                         IconStrip(
@@ -216,6 +227,49 @@ fun HomeScreen(
                         )
                     }
                 }
+
+                if (settings.homeLayout != HomeLayout.ARC && placement != ClockPlacement.AUTO) {
+                    // Clock pinned top / middle / bottom; it steps around the apps if they'd meet.
+                    Column(Modifier.fillMaxWidth().weight(1f)) {
+                        PlacedHome(
+                            settings = settings,
+                            placement = placement,
+                            clock = { clockBlock(settings.clockAlign, true) },
+                            strip = { strip(Modifier) },
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
+                        extras()
+                    }
+                    return@Column
+                }
+
+                if (!appsOnTop) {
+                    Spacer(Modifier.height(pageHeight * 0.07f))
+                    clock()
+                }
+                val appsArea = Modifier.weight(1f).fillMaxWidth()
+                when (settings.homeLayout) {
+                    HomeLayout.ARC -> {
+                        SideEffect { HomeArea.iconSize = settings.iconSize }
+                        ThumbArc(
+                            entries = entries,
+                            settings = settings,
+                            notifications = notifications,
+                            onAppClick = onAppClick,
+                            onAppLongClick = onAppLongClick,
+                            onFolderClick = onFolderClick,
+                            onFolderLongClick = onFolderLongClick,
+                            modifier = appsArea,
+                            pivotContent = { search?.invoke() },
+                            hasPivot = search != null,
+                            innerContent = if (inArc) ({
+                                // Hugs the corner: text lines up on the side the arc curls around.
+                                clockBlock(if (settings.appsH == HAnchor.LEFT) ClockAlign.START else ClockAlign.END, false)
+                            }) else null,
+                        )
+                    }
+                    HomeLayout.COLUMN, HomeLayout.ROW -> strip(appsArea)
+                }
                 if (appsOnTop) {
                     clock()
                     Spacer(Modifier.height(pageHeight * 0.06f))
@@ -223,6 +277,87 @@ fun HomeScreen(
             }
         }
     }
+}
+
+/** The placement that applies to this layout: arc-only and row/column-only choices fall back to AUTO. */
+fun effectivePlacement(settings: LauncherSettings): ClockPlacement = when (settings.clockPlacement) {
+    ClockPlacement.IN_ARC -> if (settings.homeLayout == HomeLayout.ARC) ClockPlacement.IN_ARC else ClockPlacement.AUTO
+    ClockPlacement.TOP, ClockPlacement.MIDDLE, ClockPlacement.BOTTOM ->
+        if (settings.homeLayout == HomeLayout.ARC) ClockPlacement.AUTO else settings.clockPlacement
+    ClockPlacement.AUTO -> ClockPlacement.AUTO
+}
+
+/**
+ * The apps strip placed by its anchor and the clock at [placement]. A column at the side
+ * leaves the clock the rest of the width; otherwise the clock moves just above or below
+ * the apps when the chosen spot would land on them.
+ */
+@Composable
+private fun PlacedHome(
+    settings: LauncherSettings,
+    placement: ClockPlacement,
+    clock: @Composable () -> Unit,
+    strip: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    Layout(
+        contents = listOf(clock, strip),
+        modifier = modifier,
+    ) { (clockM, stripM), cs ->
+        val w = cs.maxWidth
+        val h = cs.maxHeight
+        val gap = with(density) { 12.dp.roundToPx() }
+        val sideColumn = settings.homeLayout == HomeLayout.COLUMN && settings.appsH != HAnchor.CENTER
+        val clockP: Placeable
+        val stripP: Placeable
+        if (sideColumn) {
+            stripP = stripM.first().measure(Constraints(maxWidth = w, maxHeight = h))
+            clockP = clockM.first().measure(Constraints(maxWidth = (w - stripP.width).coerceAtLeast(0), maxHeight = h))
+        } else {
+            clockP = clockM.first().measure(Constraints(maxWidth = w, maxHeight = h))
+            val room = if (settings.homeLayout == HomeLayout.COLUMN) (h - clockP.height - gap).coerceAtLeast(0) else h
+            stripP = stripM.first().measure(Constraints(maxWidth = w, maxHeight = room))
+        }
+        val sx = when (settings.appsH) {
+            HAnchor.LEFT -> 0
+            HAnchor.CENTER -> (w - stripP.width) / 2
+            HAnchor.RIGHT -> w - stripP.width
+        }
+        val sy = when (settings.appsV) {
+            VAnchor.TOP -> 0
+            VAnchor.CENTER -> (h - stripP.height) / 2
+            VAnchor.BOTTOM -> h - stripP.height
+        }
+        val maxY = (h - clockP.height).coerceAtLeast(0)
+        val wanted = when (placement) {
+            ClockPlacement.TOP -> (h * 0.07f).toInt()
+            ClockPlacement.BOTTOM -> h - clockP.height - (h * 0.06f).toInt()
+            else -> (h - clockP.height) / 2
+        }.coerceIn(0, maxY)
+        val cy = if (sideColumn) wanted else clockSpot(wanted, clockP.height, sy, stripP.height, gap, h)
+        val cx = if (sideColumn && settings.appsH == HAnchor.LEFT) stripP.width else 0
+        layout(w, h) {
+            stripP.place(sx, sy)
+            clockP.place(cx, cy)
+        }
+    }
+}
+
+/**
+ * Where a block of [height] goes when it wants to start at [wanted] but must not overlap the
+ * band [bandTop]..[bandTop]+[bandHeight]: there if it's clear, else the nearest spot just above
+ * or below the band that's on screen, else whichever side has more room.
+ */
+internal fun clockSpot(wanted: Int, height: Int, bandTop: Int, bandHeight: Int, gap: Int, total: Int): Int {
+    val bandBottom = bandTop + bandHeight
+    val maxY = (total - height).coerceAtLeast(0)
+    if (wanted + height <= bandTop - gap || wanted >= bandBottom + gap) return wanted
+    val above = bandTop - gap - height
+    val below = bandBottom + gap
+    val options = listOfNotNull(above.takeIf { it >= 0 }, below.takeIf { it <= maxY })
+    if (options.isNotEmpty()) return options.minBy { kotlin.math.abs(it - wanted) }
+    return if (bandTop >= total - bandBottom) 0 else maxY
 }
 
 private val ClockAlign.horizontal: Alignment.Horizontal
@@ -241,7 +376,13 @@ private val ClockAlign.text: TextAlign
 
 /** The clock in the chosen font, size and position, with the info line under it. */
 @Composable
-fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifier, interactive: Boolean = true) {
+fun ClockHeader(
+    settings: LauncherSettings,
+    modifier: Modifier = Modifier,
+    interactive: Boolean = true,
+    /** Fill the width (text aligned inside it) or hug the text, for fitting into a tight spot. */
+    fillWidth: Boolean = true,
+) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -321,7 +462,7 @@ fun ClockHeader(settings: LauncherSettings, modifier: Modifier = Modifier, inter
             }
             size
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = settings.clockAlign.horizontal) {
+        Column(if (fillWidth) Modifier.fillMaxWidth() else Modifier, horizontalAlignment = settings.clockAlign.horizontal) {
             Column(alarms, horizontalAlignment = settings.clockAlign.horizontal) {
                 lines.forEach { line ->
                     Text(line, style = clockStyle.copy(
@@ -393,6 +534,8 @@ private fun SearchButton(alpha: Float, onClick: () -> Unit) {
 object HomeArea {
     var rowLength by mutableFloatStateOf(0f)
     var columnLength by mutableFloatStateOf(0f)
+    /** The icon size home actually uses after fitting (dp), so settings can show it. */
+    var iconSize by mutableFloatStateOf(0f)
 }
 
 /** A flick up opens the drawer if it travels at least this far... */

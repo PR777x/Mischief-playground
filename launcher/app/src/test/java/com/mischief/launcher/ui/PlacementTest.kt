@@ -1,0 +1,106 @@
+package com.mischief.launcher.ui
+
+import androidx.compose.ui.geometry.Offset
+import com.mischief.launcher.data.ClockPlacement
+import com.mischief.launcher.data.DrawerTag
+import com.mischief.launcher.data.AppCategory
+import com.mischief.launcher.data.HomeLayout
+import com.mischief.launcher.data.HomeLayout.ARC
+import com.mischief.launcher.data.LauncherSettings
+import com.mischief.launcher.data.MADE_FOR_COUNT
+import com.mischief.launcher.data.WallpaperPalette
+import com.mischief.launcher.data.isMadeFor
+import com.mischief.launcher.data.rotateHue
+import com.mischief.launcher.data.suggestedWallpapers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.hypot
+
+class PlacementTest {
+    @Test
+    fun clockStaysPutWhenClear() {
+        // Apps band 800..900 on a 1000-tall screen; a clock wanting 100 is fine.
+        assertEquals(100, clockSpot(wanted = 100, height = 200, bandTop = 800, bandHeight = 100, gap = 10, total = 1000))
+    }
+
+    @Test
+    fun clockStepsAroundTheApps() {
+        // Wants the middle, but a centered row is there: goes just above it (nearer than below).
+        val y = clockSpot(wanted = 400, height = 200, bandTop = 450, bandHeight = 100, gap = 10, total = 1000)
+        assertEquals(240, y)
+        assertTrue(y + 200 <= 450 - 10)
+        // Wants the bottom where a bottom row sits: lands above the row.
+        assertEquals(590, clockSpot(wanted = 780, height = 200, bandTop = 800, bandHeight = 200, gap = 10, total = 1000))
+    }
+
+    @Test
+    fun insideTheArcEveryCornerFits() {
+        val pivot = Offset(1000f, 2000f)
+        val inner = 500f
+        val s = innerScale(width = 600f, height = 300f, right = 1050f, bottom = 1900f, pivot = pivot, inner = inner)
+        assertTrue(s in 0.2f..1f)
+        val left = 1050f - 600f * s
+        val top = 1900f - 300f * s
+        listOf(left to top, left to 1900f, 1050f to top).forEach { (x, y) ->
+            assertTrue(hypot(x - pivot.x, y - pivot.y) <= inner + 0.5f)
+        }
+        // Small enough already: no shrinking.
+        assertEquals(1f, innerScale(100f, 50f, 1050f, 1900f, pivot, inner))
+    }
+
+    @Test
+    fun placementOnlyAppliesWhereItMakesSense() {
+        val arc = LauncherSettings(homeLayout = ARC, clockPlacement = ClockPlacement.TOP)
+        assertEquals(ClockPlacement.AUTO, effectivePlacement(arc))
+        assertEquals(ClockPlacement.IN_ARC, effectivePlacement(arc.copy(clockPlacement = ClockPlacement.IN_ARC)))
+        val row = LauncherSettings(homeLayout = HomeLayout.ROW, clockPlacement = ClockPlacement.IN_ARC)
+        assertEquals(ClockPlacement.AUTO, effectivePlacement(row))
+        assertEquals(ClockPlacement.MIDDLE, effectivePlacement(row.copy(clockPlacement = ClockPlacement.MIDDLE)))
+    }
+
+    @Test
+    fun everyLayoutHasFiveWallpapersOfItsOwn() {
+        assertTrue(MADE_FOR_COUNT >= 5)
+        HomeLayout.entries.forEach { layout ->
+            val own = suggestedWallpapers(layout).take(MADE_FOR_COUNT)
+            assertEquals(MADE_FOR_COUNT, own.toSet().size)
+            own.forEach { assertTrue(isMadeFor(it, layout)) }
+        }
+        // No style is "made for" two layouts.
+        val all = HomeLayout.entries.flatMap { suggestedWallpapers(it).take(MADE_FOR_COUNT) }
+        assertEquals(all.size, all.toSet().size)
+    }
+
+    @Test
+    fun twoTonePalettes() {
+        assertEquals(0xFF00FF00.toInt(), rotateHue(0xFFFF0000.toInt(), 120f))
+        val p = WallpaperPalette.from(0xFFFF71CE.toInt(), 0xFF01CDFE.toInt())
+        assertEquals(0xFF01CDFE.toInt(), p.second)
+        val derived = WallpaperPalette.from(0xFFFF3B3B.toInt())
+        assertFalse(derived.second == derived.accent)
+    }
+
+    @Test
+    fun newSettingsAndFiltersSurviveASave() {
+        val state = com.mischief.launcher.data.LauncherState(
+            settings = LauncherSettings(accent2 = 0xFF01CDFE.toInt(), clockPlacement = ClockPlacement.IN_ARC),
+            tags = listOf(DrawerTag("t1", "Work", listOf("a", "b")), DrawerTag("t2", "Play", emptyList(), "GAMES")),
+        )
+        val back = com.mischief.launcher.data.LauncherPrefs.decode(
+            org.json.JSONObject(com.mischief.launcher.data.LauncherPrefs.encode(state)),
+        )
+        assertEquals(state.settings.accent2, back.settings.accent2)
+        assertEquals(ClockPlacement.IN_ARC, back.settings.clockPlacement)
+        assertEquals(state.tags, back.tags)
+    }
+
+    @Test
+    fun filtersTakeTheirAppsAndCategory() {
+        val tag = DrawerTag("t", "Daily", listOf("a"), AppCategory.GAMES.name)
+        assertTrue(tag.includes("a", AppCategory.OTHER))
+        assertTrue(tag.includes("z", AppCategory.GAMES))
+        assertFalse(tag.includes("z", AppCategory.MUSIC))
+    }
+}
