@@ -194,6 +194,7 @@ import com.mischief.launcher.ui.family
 import com.mischief.launcher.ui.label
 import com.mischief.launcher.ui.wallpaperAccent
 import com.mischief.launcher.ui.weight
+import com.mischief.launcher.util.DeviceAuth
 import com.mischief.launcher.util.LauncherActions
 
 internal val Subtle = Color.White.copy(alpha = 0.6f)
@@ -226,6 +227,22 @@ fun SettingsScreen(onBack: () -> Unit) {
     val screenDp = LocalConfiguration.current.screenWidthDp.toFloat()
     var pastingCode by remember { mutableStateOf(false) }
     var pickingIconPack by remember { mutableStateOf(false) }
+    // Hidden apps stay locked until confirmed, and lock again once settings close.
+    var hiddenUnlocked by remember { mutableStateOf(false) }
+    val canLock = remember { DeviceAuth.canAsk(context) }
+    var afterUnlock by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val confirmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) { hiddenUnlocked = true; afterUnlock?.invoke() }
+        afterUnlock = null
+    }
+    val askToUnlock: (() -> Unit) -> Unit = { then ->
+        val legacy = DeviceAuth.confirmIntent(context, "Show hidden apps")
+        when {
+            !canLock -> { hiddenUnlocked = true; then() }
+            legacy != null -> { afterUnlock = then; confirmLauncher.launch(legacy) }
+            else -> DeviceAuth.prompt(context, "Show hidden apps", "Confirm it's you") { ok -> if (ok) { hiddenUnlocked = true; then() } }
+        }
+    }
 
     /**
      * Puts on the switched-on parts of a preset or theme, sets its wallpaper if that part is
@@ -1059,10 +1076,29 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             // ---- Hidden apps
             item { SectionHeader("Hidden apps") }
+            item {
+                SwitchRow(
+                    "Lock hidden apps",
+                    if (canLock) "Ask for your fingerprint, face or screen lock before showing them" else "Set a screen lock on your phone first",
+                    s.hiddenLock,
+                ) { v ->
+                    if (v) {
+                        if (canLock) { update { it.copy(hiddenLock = true) }; hiddenUnlocked = true }
+                        else Toast.makeText(context, "Set a screen lock in your phone's settings first", Toast.LENGTH_SHORT).show()
+                    } else {
+                        askToUnlock { update { it.copy(hiddenLock = false) } }
+                    }
+                }
+            }
+            val hiddenShown = !s.hiddenLock || hiddenUnlocked || !canLock
             if (hiddenApps.isEmpty()) {
                 item { Text("None. Long-press an app and pick Hide.", color = Subtle, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+            } else if (!hiddenShown) {
+                item {
+                    ClickRow("Show hidden apps", "${hiddenApps.size} app${if (hiddenApps.size == 1) "" else "s"}, locked") { askToUnlock { } }
+                }
             }
-            items(hiddenApps, key = { it.key }) { app ->
+            if (hiddenShown) items(hiddenApps, key = { it.key }) { app ->
                 Row(
                     Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2543,6 +2579,7 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Dots on icons", SettingsPage.NOTIFICATIONS, ""),
     SettingEntry("Newest notification under the clock", SettingsPage.NOTIFICATIONS, ""),
     SettingEntry("Hidden apps", SettingsPage.NOTIFICATIONS, ""),
+    SettingEntry("Lock hidden apps", SettingsPage.NOTIFICATIONS, "fingerprint face biometric pin password private"),
     SettingEntry("Home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Switch home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Icon pack", SettingsPage.ICONS, "icons theme pack nova adw"),
