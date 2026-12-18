@@ -1,6 +1,8 @@
 package com.mischief.launcher
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import androidx.compose.runtime.SideEffect
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -32,6 +34,12 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val state by launcherApp.prefs.state.collectAsState()
+            val rotate = state.settings.rotateHome || resources.configuration.smallestScreenWidthDp >= 600
+            SideEffect {
+                // USER follows the phone's own rotation lock.
+                val wanted = if (rotate) ActivityInfo.SCREEN_ORIENTATION_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                if (requestedOrientation != wanted) requestedOrientation = wanted
+            }
             LauncherTheme(accent = rememberAccent(state.settings)) {
                 LauncherScreen(homePresses = homePresses)
             }

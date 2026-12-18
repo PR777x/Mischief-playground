@@ -214,6 +214,8 @@ data class LauncherSettings(
     /** Drawer search also answers sums and finds contacts. */
     val searchCalculator: Boolean = true,
     val searchContacts: Boolean = false,
+    /** Turn with the phone into landscape. Tablets always do. */
+    val rotateHome: Boolean = false,
     /** Whether the home search button opens the drawer ready to type, or just opens it. */
     val searchButtonTypes: Boolean = true,
     /** Background opacity of the home search button (0 = just the magnifier). */
@@ -550,6 +552,7 @@ class LauncherPrefs(context: Context) {
             put("hiddenLock", st.hiddenLock)
             put("searchCalculator", st.searchCalculator)
             put("searchContacts", st.searchContacts)
+            put("rotateHome", st.rotateHome)
             put("searchButtonTypes", st.searchButtonTypes)
             put("homeSearchAlpha", st.homeSearchAlpha.toDouble())
             put("drawerSearchAlpha", st.drawerSearchAlpha.toDouble())
@@ -646,6 +649,7 @@ class LauncherPrefs(context: Context) {
                 hiddenLock = bool("hiddenLock", d.hiddenLock),
                 searchCalculator = bool("searchCalculator", d.searchCalculator),
                 searchContacts = bool("searchContacts", d.searchContacts),
+                rotateHome = bool("rotateHome", d.rotateHome),
                 searchButtonTypes = bool("searchButtonTypes", d.searchButtonTypes),
                 homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha),
                 drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha),

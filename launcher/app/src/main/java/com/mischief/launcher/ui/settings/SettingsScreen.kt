@@ -1132,6 +1132,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                     item { Spacer(Modifier.height(24.dp)) }
                 }
                 SettingsPage.SYSTEM -> {
+            // ---- Screen
+            item { SectionHeader("Screen") }
+            item {
+                val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+                SwitchRow(
+                    "Rotate with the phone",
+                    if (tablet) "Always on for tablets. Follows your phone's rotation lock" else "Turn sideways into a two-sided landscape layout. Follows your phone's rotation lock",
+                    s.rotateHome || tablet,
+                ) { v -> if (!tablet) update { it.copy(rotateHome = v) } }
+            }
+
             // ---- Home app
             item { SectionHeader("Home app") }
             item {
@@ -2601,6 +2612,7 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Switch home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Icon pack", SettingsPage.ICONS, "icons theme pack nova adw"),
+    SettingEntry("Rotate with the phone", SettingsPage.SYSTEM, "landscape orientation tablet sideways"),
     SettingEntry("Run first-time setup again", SettingsPage.SYSTEM, "onboarding welcome"),
     SettingEntry("Backup", SettingsPage.SYSTEM, ""),
     SettingEntry("Save a backup", SettingsPage.SYSTEM, ""),

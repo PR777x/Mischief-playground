@@ -1,5 +1,7 @@
 package com.mischief.launcher.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.RowScope
 import android.os.BatteryManager
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
@@ -246,6 +248,55 @@ fun HomeScreen(
                             search = search,
                         )
                     }
+                }
+
+                // Landscape and wide screens: the clock on one side, the apps on the other,
+                // instead of squeezing a portrait layout into a short screen.
+                val wide = this@BoxWithConstraints.maxWidth >= 520.dp && this@BoxWithConstraints.maxWidth > pageHeight * 1.15f
+                if (wide) {
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
+                        val appsFirst = settings.appsH == HAnchor.LEFT
+                        val clockPane: @Composable RowScope.() -> Unit = {
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight(),
+                                verticalArrangement = when (settings.appsV) {
+                                    VAnchor.TOP -> Arrangement.Bottom
+                                    VAnchor.BOTTOM -> Arrangement.Top
+                                    else -> Arrangement.Center
+                                },
+                            ) {
+                                if (!inArc) clockBlock(settings.clockAlign, true)
+                                extras()
+                            }
+                        }
+                        val appsPane: @Composable RowScope.() -> Unit = {
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                when (settings.homeLayout) {
+                                    HomeLayout.ARC -> {
+                                        SideEffect { HomeArea.iconSize = settings.iconSize }
+                                        ThumbArc(
+                                            entries = entries,
+                                            settings = settings,
+                                            notifications = notifications,
+                                            onAppClick = onAppClick,
+                                            onAppLongClick = onAppLongClick,
+                                            onFolderClick = onFolderClick,
+                                            onFolderLongClick = onFolderLongClick,
+                                            modifier = Modifier.fillMaxSize(),
+                                            pivotContent = { search?.invoke() },
+                                            hasPivot = search != null,
+                                            innerContent = if (inArc) ({
+                                                clockBlock(if (settings.appsH == HAnchor.LEFT) ClockAlign.START else ClockAlign.END, false)
+                                            }) else null,
+                                        )
+                                    }
+                                    HomeLayout.COLUMN, HomeLayout.ROW -> strip(Modifier.fillMaxSize())
+                                }
+                            }
+                        }
+                        if (appsFirst) { appsPane(); clockPane() } else { clockPane(); appsPane() }
+                    }
+                    return@Column
                 }
 
                 if (settings.homeLayout != HomeLayout.ARC && placement != ClockPlacement.AUTO) {
