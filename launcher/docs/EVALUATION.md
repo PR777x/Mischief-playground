@@ -64,7 +64,7 @@ is here.
 | Feature | Status | Notes | Effort |
 |---|---|---|---|
 | **Icon packs** (the common ADW/Nova format) | Missing | The most-asked-for launcher feature. Read `appfilter.xml` from installed packs and offer them under Icons. | Medium |
-| **Now playing / media controls** on home | Missing | Notification access is already granted, so `MediaSessionManager` can show the playing track with play/pause/skip (Niagara does this). | Small–medium |
+| **Now playing / media controls** on home | Missing | Notification access is already granted, so `MediaSessionManager` can show the playing track with play/pause/skip. | Small–medium |
 | **First-run setup** | Missing | A 3–4 step walk-through: set as home, pick a layout or preset, then notification and usage access, each explained. Right now a new user lands on an empty home with a hint line. | Medium |
 | **Gesture choices** | Partial | Swipe down and double-tap are fixed. Let people pick an action for swipe down, swipe up, double-tap and two-finger swipe (notifications, search, lock, open an app, nothing). | Small–medium |
 | **Hidden apps behind a lock** | Partial | Hidden apps exist. Add an optional fingerprint/PIN to see them (`BiometricPrompt`). | Small |
@@ -125,9 +125,8 @@ refuse the install, whichever of the three routes you choose.
 
 ### 3c. Things to fix whichever route you pick
 
-- **Remove the Niagara mentions.** "Go back to Niagara or your phone's own launcher" in
-  Settings → System, and a code comment in `LauncherActions.kt`. Other people may not use
-  Niagara, and naming another product in the UI is best avoided.
+- **No other launcher is named in the app.** (Done: the Settings text and README now say
+  "your previous launcher".)
 - **Add a LICENSE.** The repo is public with no license, so legally nobody else may use or
   build on it. MIT or Apache-2.0 if you want it open; GPL-3.0 if you want changes to stay
   open. Font licenses are already kept in `licenses/fonts`.
@@ -171,7 +170,7 @@ refuse the install, whichever of the three routes you choose.
 
 ## Suggested order
 
-1. **Now, small:** remove the Niagara text, add a LICENSE, add preset scopes and full-look
+1. **Now, small:** add a LICENSE, add preset scopes and full-look
    presets with icon and clock sizes, and add undo after applying a preset.
 2. **Before sharing with friends:** first-run setup, now playing, gesture choices, an opt-in
    crash report, an FAQ, and real screen tests in CI.

@@ -32,6 +32,17 @@ enum class ClockAlign { START, CENTER, END }
  */
 enum class ClockPlacement { AUTO, TOP, MIDDLE, BOTTOM, IN_ARC }
 
+/** What a home-screen gesture does. */
+enum class GestureAction(val label: String) {
+    NONE("Nothing"),
+    NOTIFICATIONS("Notifications"),
+    QUICK_SETTINGS("Quick settings"),
+    SEARCH("Search apps"),
+    LOCK("Lock the screen"),
+    APP("Open an app"),
+    SETTINGS("Launcher settings"),
+}
+
 /** How the home-screen apps are laid out. */
 enum class HomeLayout { ARC, COLUMN, ROW }
 
@@ -76,27 +87,10 @@ data class DrawerTag(val id: String, val name: String, val apps: List<String>, v
 data class SavedTheme(val id: String, val name: String, val look: LauncherSettings)
 
 /**
- * This settings' look (colors, icon style, glow, clock font, drawer colors, button and bar
- * backgrounds) replaced by [from]'s. Layout, sizes and everything else stay as they are.
+ * This settings' whole look (colors, icons and sizes, clock, layout) replaced by [from]'s.
+ * Weather, focus, gestures and everything else stay as they are.
  */
-fun LauncherSettings.withLookOf(from: LauncherSettings): LauncherSettings = copy(
-    accent = from.accent,
-    accentFromWallpaper = from.accentFromWallpaper,
-    accent2 = from.accent2,
-    iconColor = from.iconColor,
-    iconShape = from.iconShape,
-    iconGlow = from.iconGlow,
-    glowStrength = from.glowStrength,
-    iconPlate = from.iconPlate,
-    clockFont = from.clockFont,
-    clockStacked = from.clockStacked,
-    drawerOwnTheme = from.drawerOwnTheme,
-    drawerAccent = from.drawerAccent,
-    drawerTint = from.drawerTint,
-    drawerDim = from.drawerDim,
-    homeSearchAlpha = from.homeSearchAlpha,
-    drawerSearchAlpha = from.drawerSearchAlpha,
-)
+fun LauncherSettings.withLookOf(from: LauncherSettings): LauncherSettings = withParts(SettingParts, from)
 
 /** Whether two settings look the same, by the fields a saved theme keeps. */
 fun LauncherSettings.sameLookAs(other: LauncherSettings): Boolean = withLookOf(other) == this
@@ -164,7 +158,12 @@ data class LauncherSettings(
     val showSearchButton: Boolean = true,
     val showNotificationPeek: Boolean = true,
     val showNotificationDots: Boolean = true,
-    val swipeDownForNotifications: Boolean = true,
+    /** What swiping down on home does, and the app for [GestureAction.APP]. */
+    val gestureSwipeDown: GestureAction = GestureAction.NOTIFICATIONS,
+    val gestureSwipeDownApp: String = "",
+    /** What double-tapping an empty spot on home does. */
+    val gestureDoubleTap: GestureAction = GestureAction.NONE,
+    val gestureDoubleTapApp: String = "",
     // Drawer
     val openKeyboardInDrawer: Boolean = true,
     val showLetterStrip: Boolean = true,
@@ -204,7 +203,17 @@ data class LauncherSettings(
     val focusWindows: List<FocusWindow> = listOf(FocusWindow()),
     /** Turned off by hand during a scheduled stretch: stays off until then. */
     val focusSkipUntil: Long = 0L,
-    val doubleTapToLock: Boolean = false,
+    /** Which parts tapping a preset or theme puts on. */
+    val presetParts: Set<LookPart> = DefaultPresetParts,
+    /** Package of the icon pack in use; blank for the apps' own icons. */
+    val iconPack: String = "",
+    /** The playing song or podcast, with controls, under the clock. */
+    val showNowPlaying: Boolean = true,
+    /** Ask for fingerprint, face or screen lock before showing hidden apps. */
+    val hiddenLock: Boolean = false,
+    /** Drawer search also answers sums and finds contacts. */
+    val searchCalculator: Boolean = true,
+    val searchContacts: Boolean = false,
     /** Whether the home search button opens the drawer ready to type, or just opens it. */
     val searchButtonTypes: Boolean = true,
     /** Background opacity of the home search button (0 = just the magnifier). */
@@ -224,6 +233,8 @@ data class LauncherState(
     val launches: List<String> = emptyList(),
     /** True once the home screen got its first-run defaults. */
     val seeded: Boolean = false,
+    /** True once the first-run setup was finished or skipped. */
+    val onboarded: Boolean = false,
     /** App keys the user doesn't want suggested for the home screen. */
     val dismissedSuggestions: Set<String> = emptySet(),
     /** App keys the user chose to keep, so they're left out of "Unused apps". */
@@ -376,10 +387,32 @@ class LauncherPrefs(context: Context) {
         s.copy(themes = s.themes.filterNot { it.id == id }, activeTheme = if (s.activeTheme == id) "" else s.activeTheme)
     }
 
-    /** Puts a saved theme's look on, keeping layout and everything else. */
-    fun applyTheme(id: String) = update { s ->
-        val theme = s.themes.find { it.id == id } ?: return@update s
-        s.copy(settings = s.settings.withLookOf(theme.look), activeTheme = id)
+    /**
+     * Puts on the parts of [look] that are switched on in [LauncherSettings.presetParts]
+     * ([themeId] is "" for a built-in preset). Returns the state before, for undo.
+     */
+    fun applyLook(look: LauncherSettings, themeId: String = ""): LauncherState {
+        val before = state.value
+        update { s -> s.copy(settings = s.settings.withParts(s.settings.presetParts, look), activeTheme = themeId) }
+        return before
+    }
+
+    /** Puts a saved theme on, by the parts switched on. Returns the state before, for undo. */
+    fun applyTheme(id: String): LauncherState? {
+        val theme = state.value.themes.find { it.id == id } ?: return null
+        return applyLook(theme.look, id)
+    }
+
+    /** Undoes [applyLook]: the look and the active theme go back; nothing else is touched. */
+    fun restoreLook(before: LauncherState) = update { s ->
+        s.copy(settings = s.settings.withParts(SettingParts, before.settings), activeTheme = before.activeTheme)
+    }
+
+    /** Adds a theme someone shared as a code. Returns its id. */
+    fun addTheme(name: String, look: LauncherSettings): String {
+        val id = UUID.randomUUID().toString().take(8)
+        update { s -> s.copy(themes = s.themes + SavedTheme(id, name.trim().ifBlank { "Shared theme" }, look)) }
+        return id
     }
 
     fun dismissSuggestion(key: String) = update { it.copy(dismissedSuggestions = it.dismissedSuggestions + key) }
@@ -397,7 +430,7 @@ class LauncherPrefs(context: Context) {
         val restored = try {
             val o = JSONObject(raw)
             if (!o.has("backupFormat") || !o.has("settings")) return false
-            decode(o).copy(seeded = true)
+            decode(o).copy(seeded = true, onboarded = true)
         } catch (e: Exception) {
             Log.w(TAG, "Not a launcher backup", e)
             return false
@@ -436,6 +469,7 @@ class LauncherPrefs(context: Context) {
             })
             put("launches", JSONArray(s.launches))
             put("seeded", s.seeded)
+            put("onboarded", s.onboarded)
             put("dismissedSuggestions", JSONArray(s.dismissedSuggestions.toList()))
             put("keptApps", JSONArray(s.keptApps.toList()))
             put("launchHours", JSONArray(s.launchHours))
@@ -501,13 +535,21 @@ class LauncherPrefs(context: Context) {
             put("showSearchButton", st.showSearchButton)
             put("showNotificationPeek", st.showNotificationPeek)
             put("showNotificationDots", st.showNotificationDots)
-            put("swipeDownForNotifications", st.swipeDownForNotifications)
+            put("gestureSwipeDown", st.gestureSwipeDown.name)
+            put("gestureSwipeDownApp", st.gestureSwipeDownApp)
+            put("gestureDoubleTap", st.gestureDoubleTap.name)
+            put("gestureDoubleTapApp", st.gestureDoubleTapApp)
             put("openKeyboardInDrawer", st.openKeyboardInDrawer)
             put("showLetterStrip", st.showLetterStrip)
             put("textScale", st.textScale.toDouble())
             put("showSuggestions", st.showSuggestions)
             put("usagePromptDismissed", st.usagePromptDismissed)
-            put("doubleTapToLock", st.doubleTapToLock)
+            put("presetParts", JSONArray(st.presetParts.map { it.name }))
+            put("iconPack", st.iconPack)
+            put("showNowPlaying", st.showNowPlaying)
+            put("hiddenLock", st.hiddenLock)
+            put("searchCalculator", st.searchCalculator)
+            put("searchContacts", st.searchContacts)
             put("searchButtonTypes", st.searchButtonTypes)
             put("homeSearchAlpha", st.homeSearchAlpha.toDouble())
             put("drawerSearchAlpha", st.drawerSearchAlpha.toDouble())
@@ -585,13 +627,25 @@ class LauncherPrefs(context: Context) {
                 showSearchButton = bool("showSearchButton", d.showSearchButton),
                 showNotificationPeek = bool("showNotificationPeek", d.showNotificationPeek),
                 showNotificationDots = bool("showNotificationDots", d.showNotificationDots),
-                swipeDownForNotifications = bool("swipeDownForNotifications", d.swipeDownForNotifications),
+                // Older saves had on/off switches for these two gestures.
+                gestureSwipeDown = if (o.has("gestureSwipeDown")) enumOr(o.optString("gestureSwipeDown"), d.gestureSwipeDown)
+                else if (o.optBoolean("swipeDownForNotifications", true)) GestureAction.NOTIFICATIONS else GestureAction.NONE,
+                gestureSwipeDownApp = o.optString("gestureSwipeDownApp", ""),
+                gestureDoubleTap = if (o.has("gestureDoubleTap")) enumOr(o.optString("gestureDoubleTap"), d.gestureDoubleTap)
+                else if (o.optBoolean("doubleTapToLock", false)) GestureAction.LOCK else GestureAction.NONE,
+                gestureDoubleTapApp = o.optString("gestureDoubleTapApp", ""),
                 openKeyboardInDrawer = bool("openKeyboardInDrawer", d.openKeyboardInDrawer),
                 showLetterStrip = bool("showLetterStrip", d.showLetterStrip),
                 textScale = float("textScale", d.textScale),
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
-                doubleTapToLock = bool("doubleTapToLock", d.doubleTapToLock),
+                presetParts = o.optJSONArray("presetParts")?.strings()
+                    ?.mapNotNull { n -> LookPart.entries.find { it.name == n } }?.toSet() ?: d.presetParts,
+                iconPack = o.optString("iconPack", ""),
+                showNowPlaying = bool("showNowPlaying", d.showNowPlaying),
+                hiddenLock = bool("hiddenLock", d.hiddenLock),
+                searchCalculator = bool("searchCalculator", d.searchCalculator),
+                searchContacts = bool("searchContacts", d.searchContacts),
                 searchButtonTypes = bool("searchButtonTypes", d.searchButtonTypes),
                 homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha),
                 drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha),
@@ -639,6 +693,8 @@ class LauncherPrefs(context: Context) {
                 },
                 launches = o.optJSONArray("launches").strings(),
                 seeded = o.optBoolean("seeded", false),
+                // People who already had a home screen set up don't need the welcome.
+                onboarded = o.optBoolean("onboarded", o.optBoolean("seeded", false)),
                 dismissedSuggestions = o.optJSONArray("dismissedSuggestions").strings().toSet(),
                 keptApps = o.optJSONArray("keptApps").strings().toSet(),
                 launchHours = o.optJSONArray("launchHours").let { a -> if (a == null) emptyList() else List(a.length()) { a.optInt(it, -1) } },

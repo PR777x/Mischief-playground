@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.mischief.launcher.data.GestureAction
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.data.withWidgetFrame
 import com.mischief.launcher.data.FOCUS_FOREVER
@@ -226,6 +227,29 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     LaunchedEffect(pagerState.currentPage, widgetId) {
         if (pagerState.currentPage != 0 || launcher.widgets.info(widgetId) == null) editingWidget = false
     }
+    /** Does what the user picked for a home gesture. */
+    fun runGesture(action: GestureAction, appKey: String) {
+        when (action) {
+            GestureAction.NONE -> Unit
+            GestureAction.NOTIFICATIONS -> LauncherActions.expandNotifications(context)
+            GestureAction.QUICK_SETTINGS -> LauncherActions.expandQuickSettings(context)
+            GestureAction.SEARCH -> scope.launch {
+                pagerState.animateScrollToPage(1)
+                searchFocusToken++
+            }
+            GestureAction.LOCK -> if (!LockService.lock()) {
+                Toast.makeText(context, "Turn on \u201cMischief Launcher: double-tap to lock\u201d in Accessibility settings", Toast.LENGTH_LONG).show()
+                LockService.openSettings(context)
+            }
+            GestureAction.APP -> {
+                val app = apps.find { it.key == appKey }
+                if (app != null) LauncherActions.launch(context, app)
+                else Toast.makeText(context, "Pick the app for this gesture in Settings \u2192 Home layout", Toast.LENGTH_LONG).show()
+            }
+            GestureAction.SETTINGS -> LauncherActions.openSettings(context)
+        }
+    }
+
     BackHandler {
         if (editingWidget) editingWidget = false else if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
     }
@@ -294,18 +318,15 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                             if (settings.searchButtonTypes) searchFocusToken++
                         }
                     },
-                    onSwipeDown = { if (settings.swipeDownForNotifications) LauncherActions.expandNotifications(context) },
+                    onSwipeDown = { runGesture(settings.gestureSwipeDown, settings.gestureSwipeDownApp) },
                     onSwipeUp = { scope.launch { pagerState.animateScrollToPage(1) } },
                     onLongPressEmpty = { showHomeMenu = true },
                     onWidgetLongPress = { showWidgetMenu = true },
                     widgetEditing = editingWidget,
                     onWidgetEdited = { frame, full -> prefs.updateSettings { it.withWidgetFrame(frame, full) } },
                     onWidgetEditDone = { editingWidget = false },
-                    onDoubleTapEmpty = if (settings.doubleTapToLock) ({
-                        if (!LockService.lock()) {
-                            Toast.makeText(context, "Turn on \u201cdouble-tap to lock\u201d in Accessibility settings", Toast.LENGTH_LONG).show()
-                            LockService.openSettings(context)
-                        }
+                    onDoubleTapEmpty = if (settings.gestureDoubleTap != GestureAction.NONE) ({
+                        runGesture(settings.gestureDoubleTap, settings.gestureDoubleTapApp)
                     }) else null,
                     focusStatus = if (focusActive) focusLabel(settings, now) else null,
                     onFocusClick = { showFocusSheet = true },

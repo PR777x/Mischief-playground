@@ -18,6 +18,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.activity.compose.BackHandler
 import com.mischief.launcher.data.CrashLog
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import com.mischief.launcher.data.LookPart
+import com.mischief.launcher.data.ThemeCode
+import com.mischief.launcher.data.WallpaperPalette
+import com.mischief.launcher.data.WallpaperStyle
+import com.mischief.launcher.data.changedParts
+import com.mischief.launcher.ui.FullLooks
+import com.mischief.launcher.ui.WallpaperLayout
+import com.mischief.launcher.ui.applyWallpaper
+import com.mischief.launcher.data.GestureAction
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.lock.LockService
 import com.mischief.launcher.ui.ArrangeHomeSheet
@@ -81,6 +94,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -208,6 +222,48 @@ fun SettingsScreen(onBack: () -> Unit) {
         isDefault = LauncherActions.isDefaultLauncher(context)
     }
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val screenDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    var pastingCode by remember { mutableStateOf(false) }
+
+    /**
+     * Puts on the switched-on parts of a preset or theme, sets its wallpaper if that part is
+     * on, and offers Undo for a few seconds.
+     */
+    fun putOn(name: String, look: LauncherSettings, themeId: String, wallpaper: WallpaperStyle?) {
+        val current = prefs.state.value.settings
+        val parts = current.presetParts
+        val changes = current.changedParts(look).intersect(parts)
+        val withWallpaper = wallpaper != null && LookPart.WALLPAPER in parts
+        if (changes.isEmpty() && !withWallpaper) {
+            val missing = (current.changedParts(look) - parts).joinToString(", ") { it.label.lowercase() }
+            Toast.makeText(
+                context,
+                if (missing.isEmpty()) "You're already wearing \u201c$name\u201d" else "\u201c$name\u201d only changes $missing. Switch that on under \u201cPut on\u201d.",
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        val before = prefs.applyLook(look, themeId)
+        if (withWallpaper && wallpaper != null) scope.launch {
+            val now = prefs.state.value.settings
+            val ok = applyWallpaper(context, wallpaper, WallpaperPalette.from(now.accent, now.accent2), WallpaperLayout.of(now), home = true, lock = false)
+            if (ok && now.rotateOn && now.rotateHome) {
+                // The home screen now shows the preset's wallpaper, so rotation stops changing it.
+                update { if (it.rotateLock) it.copy(rotateHome = false) else it.copy(rotateOn = false) }
+            }
+            if (!ok) Toast.makeText(context, "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
+        }
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = "Put on \u201c$name\u201d" + if (withWallpaper) ". Undo keeps the new wallpaper." else "",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) prefs.restoreLook(before)
+        }
+    }
     val updater = context.launcherApp.updater
     val pendingUpdate by updater.available.collectAsState()
     val updateStatus by updater.status.collectAsState()
@@ -321,6 +377,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     Scaffold(
         containerColor = Color.Black,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(page?.title ?: "Customize") },
@@ -421,16 +478,41 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SettingsPage.THEME -> {
             // ---- Theme
             item { SectionHeader("Theme") }
+            item { PresetPartsRow(s.presetParts) { parts -> update { it.copy(presetParts = parts) } } }
             item {
+                Label("Full looks")
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(ThemePresets, key = { it.name }) { preset ->
-                        PresetCard(preset.name, preset.apply(s)) {
-                            prefs.update { st -> st.copy(settings = preset.apply(st.settings), activeTheme = "") }
+                    items(FullLooks, key = { it.name }) { preset ->
+                        val look = preset.apply(s, screenDp)
+                        PresetCard(preset.name, look, caption = fullLookCaption(look, preset)) {
+                            putOn(preset.name, look, "", preset.wallpaper)
                         }
                     }
                 }
             }
-            item { SavedThemes(state, prefs) }
+            item {
+                Label("Color themes")
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(ThemePresets, key = { it.name }) { preset ->
+                        val look = preset.apply(s, screenDp)
+                        PresetCard(preset.name, look) { putOn(preset.name, look, "", null) }
+                    }
+                }
+            }
+            item {
+                SavedThemes(
+                    state,
+                    prefs,
+                    onPutOn = { theme -> putOn(theme.name, theme.look, theme.id, null) },
+                    onShare = { name, look -> shareTheme(context, name, look) },
+                )
+            }
+            item {
+                ClickRow("Share this look", "Sends a short code others can paste into their launcher") {
+                    shareTheme(context, state.themes.find { it.id == state.activeTheme }?.name ?: "My look", s)
+                }
+            }
+            item { ClickRow("Paste a theme code", "Put on or keep a look someone shared with you") { pastingCode = true } }
             item {
                 Label("Accent color")
                 AccentPicker(
@@ -609,27 +691,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                     ) { v -> update { it.copy(searchButtonTypes = v) } }
                 }
             }
-            item { SwitchRow("Swipe down for notifications", null, s.swipeDownForNotifications) { v -> update { it.copy(swipeDownForNotifications = v) } } }
             item { ClickRow("Arrange home", "Drag your home apps and folders into order") { showArrange = true } }
-            if (LockService.supported) {
-                item {
-                    SwitchRow(
-                        "Double-tap to lock",
-                        when {
-                            !s.doubleTapToLock -> "Double-tap an empty spot on home to turn the screen off"
-                            lockEnabled -> "On. Double-tap an empty spot on home."
-                            else -> "One more step: turn on \u201cMischief Launcher: double-tap to lock\u201d in Accessibility settings. Tap here."
-                        },
-                        s.doubleTapToLock,
-                    ) { v ->
-                        update { it.copy(doubleTapToLock = v) }
-                        if (v && !lockEnabled) LockService.openSettings(context)
-                    }
+
+            // ---- Gestures
+            item { SectionHeader("Gestures") }
+            item {
+                GestureRow("Swipe down", s.gestureSwipeDown, s.gestureSwipeDownApp, apps, lockEnabled) { action, app ->
+                    update { it.copy(gestureSwipeDown = action, gestureSwipeDownApp = app) }
                 }
-                if (s.doubleTapToLock && !lockEnabled) {
-                    item { ClickRow("Open Accessibility settings", "Under Installed apps or Downloaded apps") { LockService.openSettings(context) } }
+            }
+            item {
+                GestureRow("Double-tap", s.gestureDoubleTap, s.gestureDoubleTapApp, apps, lockEnabled) { action, app ->
+                    update { it.copy(gestureDoubleTap = action, gestureDoubleTapApp = app) }
+                }
+            }
+            if (s.gestureSwipeDown == GestureAction.LOCK || s.gestureDoubleTap == GestureAction.LOCK) {
+                if (!lockEnabled) {
+                    item { ClickRow("Open Accessibility settings", "Turn on \u201cMischief Launcher: double-tap to lock\u201d, under Installed apps or Downloaded apps") { LockService.openSettings(context) } }
                     item { RestrictedSettingsRow { LauncherActions.openOwnAppInfo(context) } }
                 }
+            }
+            item {
+                Text(
+                    "Swipe up always opens your apps, and long-press opens the home menu.",
+                    color = Subtle,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
             }
 
             // ---- Widget
@@ -968,7 +1056,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             item {
                 ClickRow(
                     "Switch home app",
-                    if (isDefault) "Go back to Niagara or your phone's own launcher" else "Pick which launcher your home button opens",
+                    if (isDefault) "Go back to your previous launcher or your phone's own" else "Pick which launcher your home button opens",
                 ) { LauncherActions.openHomeSettings(context) }
             }
 
@@ -1054,6 +1142,17 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
     if (showAlarmApps) {
         AlarmAppsDialog(s.alarmMutedApps, onChange = { muted -> update { it.copy(alarmMutedApps = muted) } }) { showAlarmApps = false }
+    }
+    if (pastingCode) {
+        ThemeCodeDialog(
+            onDismiss = { pastingCode = false },
+            onPutOn = { name, look -> pastingCode = false; putOn(name, look, "", null) },
+            onKeep = { name, look ->
+                pastingCode = false
+                prefs.addTheme(name, look)
+                Toast.makeText(context, "Added \u201c$name\u201d to your themes", Toast.LENGTH_SHORT).show()
+            },
+        )
     }
     if (showArrange) {
         val byKey = entries.associateBy { it.key }
@@ -1240,6 +1339,7 @@ private fun PresetCard(
     name: String,
     look: LauncherSettings,
     selected: Boolean = false,
+    caption: String? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -1278,12 +1378,112 @@ private fun PresetCard(
             Spacer(Modifier.width(6.dp))
             Text(name, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
+        if (caption != null) {
+            Text(caption, color = Subtle, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+        }
     }
+}
+
+/** "Column · small icons": what a full look changes besides colors. */
+private fun fullLookCaption(look: LauncherSettings, preset: com.mischief.launcher.ui.ThemePreset): String {
+    val layout = when (look.homeLayout) { HomeLayout.ARC -> "Arc"; HomeLayout.COLUMN -> "Column"; HomeLayout.ROW -> "Row" }
+    val icons = when {
+        look.iconSize < 44f -> "small icons"
+        look.iconSize > 54f -> "big icons"
+        else -> "medium icons"
+    }
+    return "$layout \u00b7 $icons" + if (preset.wallpaper != null) " \u00b7 wallpaper" else ""
+}
+
+/** Which parts tapping a preset or theme puts on. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PresetPartsRow(parts: Set<LookPart>, onChange: (Set<LookPart>) -> Unit) {
+    Column(Modifier.findable("Put on").fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Text("Put on", color = Color.White, fontSize = 16.sp)
+        Text("What tapping a look below changes. Turn parts off to borrow just the colors, say.", color = Subtle, fontSize = 13.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            LookPart.entries.forEach { part ->
+                FilterChip(
+                    selected = part in parts,
+                    onClick = { onChange(if (part in parts) parts - part else parts + part) },
+                    label = { Text(part.label) },
+                )
+            }
+        }
+        if (LookPart.WALLPAPER in parts) {
+            Text("Full looks will also set their wallpaper on your home screen.", color = Subtle, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Sends a theme code through the share sheet. */
+private fun shareTheme(context: android.content.Context, name: String, look: LauncherSettings) {
+    val code = ThemeCode.encode(name, look)
+    val text = "My Mischief Launcher theme \u201c$name\u201d. In Customize \u2192 Theme & colors, tap \u201cPaste a theme code\u201d:\n$code"
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    runCatching { context.startActivity(Intent.createChooser(send, "Share theme")) }
+}
+
+/** Paste a shared code: put it on now, or keep it in your themes. */
+@Composable
+private fun ThemeCodeDialog(
+    onDismiss: () -> Unit,
+    onPutOn: (String, LauncherSettings) -> Unit,
+    onKeep: (String, LauncherSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    val clip = remember {
+        runCatching {
+            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+            cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull()?.takeIf { it.contains(ThemeCode.PREFIX) }.orEmpty()
+    }
+    var text by remember { mutableStateOf(clip) }
+    val parsed = remember(text) { ThemeCode.decode(text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Paste a theme code") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text(ThemeCode.PREFIX + "\u2026") },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    when {
+                        text.isBlank() -> "Paste the message or code someone sent you."
+                        parsed == null -> "That isn't a theme code."
+                        else -> "\u201c${parsed.first}\u201d is ready."
+                    },
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = parsed != null, onClick = { parsed?.let { onPutOn(it.first, it.second) } }) { Text("Put on") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(enabled = parsed != null, onClick = { parsed?.let { onKeep(it.first, it.second) } }) { Text("Keep") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 /** Your saved looks: tap to put one on, long-press to rename, update or delete; + saves the current look. */
 @Composable
-private fun SavedThemes(state: com.mischief.launcher.data.LauncherState, prefs: com.mischief.launcher.data.LauncherPrefs) {
+private fun SavedThemes(
+    state: com.mischief.launcher.data.LauncherState,
+    prefs: com.mischief.launcher.data.LauncherPrefs,
+    onPutOn: (SavedTheme) -> Unit,
+    onShare: (String, LauncherSettings) -> Unit,
+) {
     val s = state.settings
     var naming by remember { mutableStateOf<String?>(null) } // "" = new theme, else id to rename
     var editing by remember { mutableStateOf<SavedTheme?>(null) }
@@ -1297,7 +1497,7 @@ private fun SavedThemes(state: com.mischief.launcher.data.LauncherState, prefs: 
                     theme.look,
                     selected = theme.id == state.activeTheme,
                     onLongClick = { editing = theme },
-                ) { prefs.applyTheme(theme.id) }
+                ) { onPutOn(theme) }
             }
             item {
                 Column(
@@ -1318,7 +1518,7 @@ private fun SavedThemes(state: com.mischief.launcher.data.LauncherState, prefs: 
         }
         Text(
             when {
-                state.themes.isEmpty() -> "Set colors, icons and clock font how you like, then save them as a theme to come back to."
+                state.themes.isEmpty() -> "Set colors, icons, clock and layout how you like, then save them as a theme to come back to."
                 active != null && !s.sameLookAs(active.look) -> "You've changed \u201c${active.name}\u201d since saving it."
                 active != null -> "Wearing \u201c${active.name}\u201d. Change anything, then save it again. Long-press a theme for more."
                 else -> "Tap one to put it on. Long-press to rename, update or delete."
@@ -1351,7 +1551,8 @@ private fun SavedThemes(state: com.mischief.launcher.data.LauncherState, prefs: 
             text = {
                 Column {
                     listOf(
-                        "Put it on" to { prefs.applyTheme(theme.id) },
+                        "Put it on" to { onPutOn(theme) },
+                        "Share" to { onShare(theme.name, theme.look) },
                         "Save the current look into it" to { prefs.updateTheme(theme.id) },
                         "Rename" to { naming = theme.id },
                         "Delete" to { prefs.deleteTheme(theme.id) },
@@ -1577,6 +1778,83 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+/** One home gesture: pick what it does; "Open an app" then asks which app. */
+@Composable
+private fun GestureRow(
+    title: String,
+    action: GestureAction,
+    appKey: String,
+    apps: List<com.mischief.launcher.data.AppInfo>,
+    lockEnabled: Boolean,
+    onChange: (GestureAction, String) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    val actions = GestureAction.entries.filter { it != GestureAction.LOCK || LockService.supported }
+    ChoiceRow(title, actions, action, { it.label }) { picked ->
+        if (picked == GestureAction.APP && appKey.isBlank()) picking = true
+        onChange(picked, appKey)
+    }
+    when (action) {
+        GestureAction.APP -> {
+            val name = apps.find { it.key == appKey }?.label
+            ClickRow("$title opens", name ?: "Pick an app") { picking = true }
+        }
+        GestureAction.LOCK -> if (!lockEnabled) {
+            Text(
+                "Locking needs one more step: the Accessibility switch below.",
+                color = Subtle,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+        else -> Unit
+    }
+    if (picking) {
+        AppPickDialog(apps, onDismiss = { picking = false }) { app ->
+            picking = false
+            onChange(GestureAction.APP, app.key)
+        }
+    }
+}
+
+/** A searchable list of apps to pick one from. */
+@Composable
+private fun AppPickDialog(
+    apps: List<com.mischief.launcher.data.AppInfo>,
+    onDismiss: () -> Unit,
+    onPick: (com.mischief.launcher.data.AppInfo) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val shown = remember(apps, query) {
+        apps.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }.sortedBy { it.label.lowercase() }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pick an app") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Search") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
+                    items(shown, key = { it.key }) { app ->
+                        Text(
+                            app.label + if (app.isWorkProfile) " (work)" else "",
+                            fontSize = 16.sp,
+                            modifier = Modifier.fillMaxWidth().clickable { onPick(app) }.padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -2121,9 +2399,10 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Search button", SettingsPage.HOME, "magnifier"),
     SettingEntry("Search button background", SettingsPage.HOME, ""),
     SettingEntry("Search button starts typing", SettingsPage.HOME, ""),
-    SettingEntry("Swipe down for notifications", SettingsPage.HOME, "gesture shade"),
     SettingEntry("Arrange home", SettingsPage.HOME, ""),
-    SettingEntry("Double-tap to lock", SettingsPage.HOME, "screen off"),
+    SettingEntry("Gestures", SettingsPage.HOME, "gesture swipe double tap"),
+    SettingEntry("Swipe down", SettingsPage.HOME, "gesture notifications quick settings"),
+    SettingEntry("Double-tap", SettingsPage.HOME, "gesture lock screen off double tap to lock"),
     SettingEntry("Open Accessibility settings", SettingsPage.HOME, ""),
     SettingEntry("Widget", SettingsPage.HOME, ""),
     SettingEntry("Widget size", SettingsPage.HOME, "widget height width position move resize left right center up down"),
@@ -2176,6 +2455,11 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Restore a backup", SettingsPage.SYSTEM, ""),
     SettingEntry("Updates", SettingsPage.SYSTEM, ""),
     SettingEntry("About", SettingsPage.SYSTEM, ""),
+    SettingEntry("Put on", SettingsPage.THEME, "preset parts apply only colors layout wallpaper"),
+    SettingEntry("Full looks", SettingsPage.THEME, "preset minimal bold thumb zen neon"),
+    SettingEntry("Color themes", SettingsPage.THEME, "preset"),
+    SettingEntry("Share this look", SettingsPage.THEME, "theme code export"),
+    SettingEntry("Paste a theme code", SettingsPage.THEME, "import theme share"),
     SettingEntry("Your themes", SettingsPage.THEME, "saved custom save name"),
     SettingEntry("Rotate wallpaper", SettingsPage.WALLPAPER, "rotation album gallery photos slideshow background change"),
     SettingEntry("Change every", SettingsPage.WALLPAPER, "rotation interval hourly daily weekly monthly", under = "Rotate wallpaper"),

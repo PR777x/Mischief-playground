@@ -25,6 +25,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mischief.launcher.R
 import com.mischief.launcher.data.ClockFont
+import com.mischief.launcher.data.WallpaperStyle
+import com.mischief.launcher.data.VAnchor
+import com.mischief.launcher.data.HAnchor
+import com.mischief.launcher.data.HomeLayout
+import com.mischief.launcher.data.ClockPlacement
+import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.IconColor
 import com.mischief.launcher.data.IconShape
 import com.mischief.launcher.data.IconPlate
@@ -140,8 +146,86 @@ fun secondColor(settings: LauncherSettings, accent: Color): Color =
     if (settings.accent2 != 0 && !settings.accentFromWallpaper) Color(settings.accent2)
     else Color(com.mischief.launcher.data.rotateHue(accent.toArgb(), 38f))
 
-/** Ready-made looks. Picking one sets these options; everything stays adjustable afterwards. */
-data class ThemePreset(val name: String, val apply: (LauncherSettings) -> LauncherSettings)
+/**
+ * A ready-made look. Picking one sets these options (only the parts switched on in
+ * [LauncherSettings.presetParts]); everything stays adjustable afterwards. A full look also
+ * sets sizes and layout, and can bring a drawn [wallpaper] in its own colors.
+ */
+class ThemePreset(
+    val name: String,
+    val wallpaper: WallpaperStyle? = null,
+    val full: Boolean = false,
+    /** The look on top of the current settings, for a screen [screenDp] wide. */
+    private val build: (LauncherSettings, Float) -> LauncherSettings,
+) {
+    constructor(name: String, apply: (LauncherSettings) -> LauncherSettings) : this(name, null, false, { s, _ -> apply(s) })
+
+    fun apply(settings: LauncherSettings, screenDp: Float = 411f): LauncherSettings = build(settings, screenDp)
+}
+
+/** An icon size that's the same share of the screen on any phone, inside the slider's range. */
+fun iconSizeFor(screenDp: Float, share: Float): Float =
+    (screenDp * share).coerceIn(com.mischief.launcher.data.IconFit.SLIDER_MIN, com.mischief.launcher.data.IconFit.SLIDER_MAX)
+
+/** A clock size that's the same share of the screen on any phone, inside the slider's range. */
+fun clockSizeFor(screenDp: Float, share: Float): Float = (screenDp * share).coerceIn(56f, 160f)
+
+/**
+ * Whole looks: colors, icon style and size, clock, layout and a wallpaper to match. Sizes are
+ * shares of the screen's width, so a look sits the same on a small phone and a big one.
+ */
+val FullLooks: List<ThemePreset> = listOf(
+    ThemePreset("Minimal", WallpaperStyle.GRID, full = true) { it, w ->
+        it.copy(
+            accent = 0xFFEDEDED.toInt(), accent2 = 0xFF5A5A5A.toInt(), accentFromWallpaper = false, homeSearchAlpha = 0f,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.BARE, iconPlate = IconPlate.GLASS, iconGlow = false,
+            iconSize = iconSizeFor(w, 0.097f), shrinkToFit = false,
+            clockFont = ClockFont.SYSTEM_LIGHT, clockSize = clockSizeFor(w, 0.19f), clockAlign = ClockAlign.START,
+            clockStacked = false, clockPlacement = ClockPlacement.AUTO,
+            homeLayout = HomeLayout.COLUMN, appsH = HAnchor.RIGHT, appsV = VAnchor.CENTER, showSearchButton = false,
+        )
+    },
+    ThemePreset("Bold", WallpaperStyle.HORIZON, full = true) { it, w ->
+        it.copy(
+            accent = 0xFFFF3B3B.toInt(), accent2 = 0xFFFF8A00.toInt(), accentFromWallpaper = false, homeSearchAlpha = 0.16f,
+            iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconPlate = IconPlate.GLASS, iconGlow = false,
+            iconSize = iconSizeFor(w, 0.146f), shrinkToFit = false,
+            clockFont = ClockFont.ANTON, clockSize = clockSizeFor(w, 0.37f), clockAlign = ClockAlign.START,
+            clockStacked = true, clockPlacement = ClockPlacement.TOP,
+            homeLayout = HomeLayout.ROW, appsH = HAnchor.CENTER, appsV = VAnchor.BOTTOM, showSearchButton = true,
+        )
+    },
+    ThemePreset("Thumb", WallpaperStyle.ORBIT, full = true) { it, w ->
+        it.copy(
+            accent = 0xFF2FB8FF.toInt(), accent2 = 0xFF1B3BFF.toInt(), accentFromWallpaper = false, homeSearchAlpha = 0.16f,
+            iconColor = IconColor.TINTED, iconShape = IconShape.CIRCLE, iconPlate = IconPlate.GLASS, iconGlow = true, glowStrength = 1f,
+            iconSize = iconSizeFor(w, 0.117f),
+            clockFont = ClockFont.BEBAS, clockSize = clockSizeFor(w, 0.25f), clockAlign = ClockAlign.START,
+            clockStacked = false, clockPlacement = ClockPlacement.IN_ARC,
+            homeLayout = HomeLayout.ARC, appsH = HAnchor.RIGHT, appsV = VAnchor.BOTTOM, arcSize = 0.82f, showSearchButton = true,
+        )
+    },
+    ThemePreset("Zen", WallpaperStyle.RAIN, full = true) { it, w ->
+        it.copy(
+            accent = 0xFF9BD5B0.toInt(), accent2 = 0xFF2F5D50.toInt(), accentFromWallpaper = false, homeSearchAlpha = 0f,
+            iconColor = IconColor.MONOCHROME, iconShape = IconShape.SQUIRCLE, iconPlate = IconPlate.GLASS, iconGlow = false,
+            iconSize = iconSizeFor(w, 0.107f), shrinkToFit = false,
+            clockFont = ClockFont.SYSTEM_LIGHT, clockSize = clockSizeFor(w, 0.23f), clockAlign = ClockAlign.CENTER,
+            clockStacked = false, clockPlacement = ClockPlacement.TOP,
+            homeLayout = HomeLayout.COLUMN, appsH = HAnchor.LEFT, appsV = VAnchor.BOTTOM, showSearchButton = false,
+        )
+    },
+    ThemePreset("Neon", WallpaperStyle.NEBULA, full = true) { it, w ->
+        it.copy(
+            accent = 0xFF39FF88.toInt(), accent2 = 0xFF00B3FF.toInt(), accentFromWallpaper = false, homeSearchAlpha = 0.16f,
+            iconColor = IconColor.TINTED, iconShape = IconShape.OUTLINE, iconPlate = IconPlate.GLASS, iconGlow = true, glowStrength = 1.4f,
+            iconSize = iconSizeFor(w, 0.117f),
+            clockFont = ClockFont.MONOTON, clockSize = clockSizeFor(w, 0.27f), clockAlign = ClockAlign.START,
+            clockStacked = false, clockPlacement = ClockPlacement.AUTO,
+            homeLayout = HomeLayout.ARC, appsH = HAnchor.LEFT, appsV = VAnchor.BOTTOM, arcSize = 0.82f, showSearchButton = true,
+        )
+    },
+)
 
 val ThemePresets: List<ThemePreset> = listOf(
     ThemePreset("Ember") {

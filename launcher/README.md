@@ -114,7 +114,7 @@ real apps' icons.*
   with how often you use them. Tap one to add it; tap × to stop suggesting it.
 - **Unused apps**: how many apps you haven't opened in 30+ days and how much space they
   take. Tap it for the list, with **Uninstall** or **Keep** (drops it off the list) on each.
-  System apps, keyboards, launchers (Niagara included) and your phone and SMS apps are
+  System apps, keyboards, other launchers and your phone and SMS apps are
   never on it.
 - **Quick picks** (off unless you turn it on in App drawer & search): a row of apps you'll
   likely open next, just above the search bar, optionally leaning toward the time of day.
@@ -229,7 +229,7 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
 - **Focus mode**: on now, distracting apps, and a schedule of as many times as you like:
   different hours on different days, two stretches in one day, or an overnight bedtime.
 - **Home app**: **Switch home app** opens Android's home app picker, to go back to
-  Niagara or your phone's own launcher.
+  your previous launcher or your phone's own.
 - **Notifications** and **hidden apps**.
 - **Backup**: save your whole setup (home, folders, renames, settings) to a file, and
   restore it on a new phone or after a reinstall. Widgets aren't included: they belong to
@@ -300,9 +300,9 @@ service. Turn on **Double-tap to lock** in Customize, then **Mischief Launcher:
 double-tap to lock** under Accessibility → Installed apps. That service listens to
 nothing and reads nothing on screen; it only locks the phone. Needs Android 9+.
 
-### Going back to Niagara
+### Going back to your old launcher
 
-In Customize, tap **Switch home app** and pick Niagara (or your phone's own launcher).
+In Customize, tap **Switch home app** and pick your previous launcher (or your phone's own).
 That's the same as Android's Settings → Apps → Default apps → Home app. Nothing is lost:
 both keep their own setups, and you can switch back any time.
 

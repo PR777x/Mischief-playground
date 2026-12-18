@@ -108,10 +108,15 @@ class WallpaperRotationTest {
         assertEquals(mine.accent, worn.accent)
         assertEquals(1.8f, worn.glowStrength, 0.001f)
         assertEquals(IconShape.OUTLINE, worn.iconShape)
-        // Layout, sizes and rotation are left alone.
-        assertEquals(HomeLayout.ROW, worn.homeLayout)
-        assertEquals(60f, worn.iconSize, 0.001f)
+        // A theme is the whole look now (layout and sizes too); rotation is left alone.
+        assertEquals(mine.homeLayout, worn.homeLayout)
+        assertEquals(mine.iconSize, worn.iconSize, 0.001f)
         assertTrue(worn.rotateOn)
+        // Putting on only the colors keeps the layout and sizes.
+        val colorsOnly = now.withParts(setOf(LookPart.COLORS), mine)
+        assertEquals(HomeLayout.ROW, colorsOnly.homeLayout)
+        assertEquals(60f, colorsOnly.iconSize, 0.001f)
+        assertEquals(mine.accent, colorsOnly.accent)
         assertTrue(worn.sameLookAs(mine))
         assertFalse(now.sameLookAs(mine))
 

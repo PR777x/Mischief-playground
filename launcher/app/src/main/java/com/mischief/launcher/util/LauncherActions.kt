@@ -97,6 +97,20 @@ object LauncherActions {
         }
     }
 
+    /** Pulls down quick settings (the toggles). Same hidden API family as [expandNotifications]. */
+    @SuppressLint("WrongConstant", "PrivateApi")
+    fun expandQuickSettings(context: Context) {
+        try {
+            val service = context.getSystemService("statusbar") ?: return
+            Class.forName("android.app.StatusBarManager")
+                .getMethod("expandSettingsPanel")
+                .invoke(service)
+        } catch (e: Exception) {
+            Log.w(TAG, "Can't expand quick settings", e)
+            expandNotifications(context)
+        }
+    }
+
     fun openAlarms(context: Context) {
         start(context, Intent(AlarmClock.ACTION_SHOW_ALARMS))
     }
@@ -134,7 +148,7 @@ object LauncherActions {
         }
     }
 
-    /** Android's own "Home app" picker, to switch to Niagara, the stock launcher or this one. */
+    /** Android's own "Home app" picker, to switch to another launcher, the stock one or this one. */
     fun openHomeSettings(context: Context) {
         if (start(context, Intent(Settings.ACTION_HOME_SETTINGS), quiet = true)) return
         if (start(context, Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), quiet = true)) return
