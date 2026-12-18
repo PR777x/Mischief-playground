@@ -21,6 +21,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- "Next event" under the clock. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Only if you turn on contacts in search; asked for then. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Installing a launcher update you tapped "Install" on. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

@@ -194,6 +194,7 @@ import com.mischief.launcher.ui.family
 import com.mischief.launcher.ui.label
 import com.mischief.launcher.ui.wallpaperAccent
 import com.mischief.launcher.ui.weight
+import com.mischief.launcher.data.ContactSearch
 import com.mischief.launcher.util.DeviceAuth
 import com.mischief.launcher.util.LauncherActions
 
@@ -227,6 +228,10 @@ fun SettingsScreen(onBack: () -> Unit) {
     val screenDp = LocalConfiguration.current.screenWidthDp.toFloat()
     var pastingCode by remember { mutableStateOf(false) }
     var pickingIconPack by remember { mutableStateOf(false) }
+    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        prefs.updateSettings { it.copy(searchContacts = granted) }
+        if (!granted) Toast.makeText(context, "Contacts stay off. You can allow it in Android's app settings.", Toast.LENGTH_LONG).show()
+    }
     // Hidden apps stay locked until confirmed, and lock again once settings close.
     var hiddenUnlocked by remember { mutableStateOf(false) }
     val canLock = remember { DeviceAuth.canAsk(context) }
@@ -922,6 +927,17 @@ fun SettingsScreen(onBack: () -> Unit) {
             // ---- Drawer
             item { SectionHeader("App drawer") }
             item { SwitchRow("Open the keyboard right away", "Swipe up and start typing", s.openKeyboardInDrawer) { v -> update { it.copy(openKeyboardInDrawer = v) } } }
+            item { SwitchRow("Calculator in search", "Type a sum like 12*4 and see the answer; tap it to copy", s.searchCalculator) { v -> update { it.copy(searchCalculator = v) } } }
+            item {
+                SwitchRow(
+                    "Contacts in search",
+                    if (s.searchContacts && !ContactSearch.allowed(context)) "Needs contacts permission: tap to allow" else "Find people by name, open them or call. Read on your phone only",
+                    s.searchContacts && ContactSearch.allowed(context),
+                ) { v ->
+                    if (v && !ContactSearch.allowed(context)) contactsPermission.launch(android.Manifest.permission.READ_CONTACTS)
+                    else update { it.copy(searchContacts = v) }
+                }
+            }
             item {
                 SliderRow("Search bar background", s.drawerSearchAlpha, 0f..1f, { opacityLabel(it) }) { v ->
                     update { it.copy(drawerSearchAlpha = v) }
@@ -2579,6 +2595,8 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Dots on icons", SettingsPage.NOTIFICATIONS, ""),
     SettingEntry("Newest notification under the clock", SettingsPage.NOTIFICATIONS, ""),
     SettingEntry("Hidden apps", SettingsPage.NOTIFICATIONS, ""),
+    SettingEntry("Calculator in search", SettingsPage.DRAWER, "math sum"),
+    SettingEntry("Contacts in search", SettingsPage.DRAWER, "people phone call"),
     SettingEntry("Lock hidden apps", SettingsPage.NOTIFICATIONS, "fingerprint face biometric pin password private"),
     SettingEntry("Home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Switch home app", SettingsPage.SYSTEM, ""),

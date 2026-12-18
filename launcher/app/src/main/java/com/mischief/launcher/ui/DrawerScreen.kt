@@ -1,5 +1,17 @@
 package com.mischief.launcher.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import com.mischief.launcher.data.ContactSearch
+import com.mischief.launcher.data.ContactHit
+import com.mischief.launcher.data.Calculator
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Call
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -113,6 +125,14 @@ private sealed interface DrawerItem {
         override val id: String get() = "f:${folder.folder.id}"
     }
 
+    data class Calc(val expression: String, val answer: String) : DrawerItem {
+        override val id: String get() = "calc"
+    }
+
+    data class Contact(val hit: ContactHit) : DrawerItem {
+        override val id: String get() = "c:${hit.id}"
+    }
+
     data class Action(val action: String, val label: String, val icon: ImageVector) : DrawerItem {
         override val id: String get() = "x:$action"
     }
@@ -156,10 +176,14 @@ private fun searchModel(
     folders: List<HomeEntry.FolderEntry>,
     query: String,
     usage: Map<String, Int>,
+    calculator: Boolean,
+    contacts: List<ContactHit>,
 ): DrawerModel {
     val items = ArrayList<DrawerItem>()
+    if (calculator) Calculator.evaluate(query)?.let { items += DrawerItem.Calc(query.trim(), Calculator.format(it)) }
     rankByQuery(entries, query, boost = { usage[it.key] ?: 0 }) { it.label }.forEach { items += DrawerItem.App(it) }
     rankByQuery(folders, query) { it.folder.name }.forEach { items += DrawerItem.FolderItem(it) }
+    contacts.forEach { items += DrawerItem.Contact(it) }
     items += DrawerItem.Action(ACTION_WEB, "Search the web for \u201c${query.trim()}\u201d", Icons.Default.Search)
     return DrawerModel(items, emptyMap())
 }
@@ -214,10 +238,17 @@ fun DrawerScreen(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (query.isEmpty()) dropSearchFocus() }
 
-    val model = remember(entries, folders, query, usage, focusHidden, settings.drawerView, activeTag) {
+    // Contacts are looked up a moment after typing stops, off the main thread.
+    var contactHits by remember { mutableStateOf<List<ContactHit>>(emptyList()) }
+    LaunchedEffect(query, settings.searchContacts) {
+        if (!settings.searchContacts || query.trim().length < 2) { contactHits = emptyList(); return@LaunchedEffect }
+        delay(150)
+        contactHits = withContext(Dispatchers.IO) { ContactSearch.find(context, query) }
+    }
+    val model = remember(entries, folders, query, usage, focusHidden, settings.drawerView, activeTag, contactHits, settings.searchCalculator) {
         val visible = entries.filter { it.key !in focusHidden }
         when {
-            query.isNotBlank() -> searchModel(entries, folders, query, usage)
+            query.isNotBlank() -> searchModel(entries, folders, query, usage, settings.searchCalculator, contactHits)
             activeTag != null -> browseModel(visible.inTag(activeTag), emptyList(), settings.drawerView)
             else -> browseModel(visible, folders, settings.drawerView)
         }
@@ -270,10 +301,18 @@ fun DrawerScreen(
         }
     }
 
+    fun copyAnswer(answer: String) {
+        val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+        clip?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", answer))
+        Toast.makeText(context, "Copied $answer", Toast.LENGTH_SHORT).show()
+    }
+
     fun openFirstResult() {
         when (val first = model.items.firstOrNull()) {
             is DrawerItem.App -> onAppClick(first.entry)
             is DrawerItem.FolderItem -> onFolderClick(first.folder)
+            is DrawerItem.Calc -> copyAnswer(first.answer)
+            is DrawerItem.Contact -> ContactSearch.open(context, first.hit)
             is DrawerItem.Action -> runAction(first.action)
             else -> Unit
         }
@@ -353,6 +392,13 @@ fun DrawerScreen(
                                 hasNotification = item.folder.hasNotification(notifications),
                                 onClick = { onFolderClick(item.folder) },
                                 onLongClick = { onFolderLongClick(item.folder) },
+                            )
+                            is DrawerItem.Calc -> CalcRow(item, settings.textScale) { copyAnswer(item.answer) }
+                            is DrawerItem.Contact -> ContactRow(
+                                item.hit,
+                                settings.textScale,
+                                onClick = { ContactSearch.open(context, item.hit) },
+                                onCall = item.hit.number?.let { n -> { ContactSearch.dial(context, n) } },
                             )
                             is DrawerItem.Action -> ActionRow(item.label, item.icon, settings.textScale) { runAction(item.action) }
                         }
@@ -460,6 +506,52 @@ private fun ActionRow(label: String, icon: ImageVector, scale: Float, onClick: (
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size((30 * scale).dp).padding(3.dp))
         Spacer(Modifier.width(20.dp))
         Text(label, style = labelStyle(scale))
+    }
+}
+
+/** "12 × 4 = 48": tap to copy the answer. */
+@Composable
+private fun CalcRow(item: DrawerItem.Calc, scale: Float, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 28.dp, vertical = 10.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "${item.expression} equals ${item.answer}. Tap to copy." },
+    ) {
+        Text(item.expression + " =", color = Color.White.copy(alpha = 0.6f), fontSize = (14 * scale).sp)
+        Text(item.answer, color = MaterialTheme.colorScheme.primary, fontSize = (30 * scale).sp, fontWeight = FontWeight.Light, maxLines = 1)
+    }
+}
+
+/** A contact: their photo or initial, name and number; the phone button opens the dialer. */
+@Composable
+private fun ContactRow(hit: ContactHit, scale: Float, onClick: () -> Unit, onCall: (() -> Unit)?) {
+    val context = LocalContext.current
+    var photo by remember(hit.photo) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(hit.photo) {
+        val uri = hit.photo ?: return@LaunchedEffect
+        photo = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 28.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val size = (30 * scale).dp
+        Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+            val p = photo
+            if (p != null) androidx.compose.foundation.Image(p, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else Text(hit.name.take(1).uppercase(), color = Color.White, fontSize = (14 * scale).sp)
+        }
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text(hit.name, style = labelStyle(scale), maxLines = 1)
+            if (hit.number != null) Text(hit.number, color = Color.White.copy(alpha = 0.55f), fontSize = (13 * scale).sp, maxLines = 1)
+        }
+        if (onCall != null) {
+            IconButton(onClick = onCall) { Icon(Icons.Default.Call, contentDescription = "Call ${hit.name}", tint = Color.White) }
+        }
     }
 }
 
