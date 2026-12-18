@@ -1136,9 +1136,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                 val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
                 SwitchRow(
                     "Rotate with the phone",
-                    if (tablet) "Always on for tablets. Follows your phone's rotation lock" else "Turn sideways into a two-sided landscape layout. Follows your phone's rotation lock",
+                    if (tablet) "Always on for tablets. Follows your phone's rotation lock" else "Home turns sideways too. Follows your phone's rotation lock",
                     s.turnWithPhone || tablet,
                 ) { v -> if (!tablet) update { it.copy(turnWithPhone = v) } }
+            }
+            item {
+                SwitchRow(
+                    "Fit wallpaper when sideways",
+                    "Show the whole picture instead of a zoomed-in middle. Works for wallpapers set from this launcher",
+                    s.fitWallpaperSideways,
+                ) { v -> update { it.copy(fitWallpaperSideways = v) } }
             }
 
             // ---- Home app
@@ -2622,6 +2629,7 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Switch home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Icon pack", SettingsPage.ICONS, "icons theme pack nova adw"),
     SettingEntry("Rotate with the phone", SettingsPage.SYSTEM, "landscape orientation tablet sideways"),
+    SettingEntry("Fit wallpaper when sideways", SettingsPage.SYSTEM, "landscape wallpaper zoom crop fit"),
     SettingEntry("Run first-time setup again", SettingsPage.SYSTEM, "onboarding welcome"),
     SettingEntry("Backup", SettingsPage.SYSTEM, ""),
     SettingEntry("Save a backup", SettingsPage.SYSTEM, ""),

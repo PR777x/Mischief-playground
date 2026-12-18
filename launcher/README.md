@@ -101,8 +101,10 @@ real apps' icons.*
   nothing, notifications, quick settings, search, lock the phone, open an app of your
   choice, or open Customize. Swipe down opens notifications unless you change it.
 - **Landscape and tablets**: turn the phone sideways (**Rotate with the phone** is on
-  unless you turn it off in System) and home splits in two: the clock and widgets on one side, your apps on
-  the other. Tablets always rotate.
+  unless you turn it off in System) and home reflows into the wider screen with the same layout.
+  Tablets always rotate. **Fit wallpaper when sideways** (System) shows the whole wallpaper over a
+  soft blurred fill instead of Android's zoomed-in middle; it works for wallpapers set from the
+  launcher, since Android doesn't share other wallpapers' pictures with apps.
 
 **App drawer: search first**
 - The keyboard is already up when the drawer opens (you can turn that off).

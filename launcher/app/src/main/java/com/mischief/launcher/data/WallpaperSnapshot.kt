@@ -24,6 +24,9 @@ object WallpaperSnapshot {
     private const val FILE = "wallpaper_home_preview.jpg"
     private const val PREFS = "wallpaper_snapshot"
     private const val WIDTH = 360
+    /** A bigger copy, drawn fitted when home turns sideways. */
+    private const val FULL = "wallpaper_home_full.jpg"
+    private const val FULL_MAX = 1600
 
     private val _version = MutableStateFlow(0)
     /** Bumps whenever a new copy is saved, so the preview reloads. */
@@ -36,19 +39,28 @@ object WallpaperSnapshot {
             val small = Bitmap.createScaledBitmap(bitmap, WIDTH, h, true)
             File(context.filesDir, FILE).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             if (small !== bitmap) small.recycle()
+            val scale = (FULL_MAX.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
+            val big = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).roundToInt().coerceAtLeast(1), (bitmap.height * scale).roundToInt().coerceAtLeast(1), true) else bitmap
+            File(context.filesDir, FULL).outputStream().use { big.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            if (big !== bitmap) big.recycle()
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("id", id).apply()
             _version.value++
         }
     }
 
     /** What home's wallpaper looks like: our copy if it's still the one on the phone, else null. */
-    suspend fun load(ctx: Context): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(ctx: Context): Bitmap? = read(ctx, FILE)
+
+    /** The bigger copy (or the small one, from before there was a bigger one), for drawing home fitted when sideways. */
+    suspend fun loadFull(ctx: Context): Bitmap? = read(ctx, FULL) ?: read(ctx, FILE)
+
+    private suspend fun read(ctx: Context, name: String): Bitmap? = withContext(Dispatchers.IO) {
         val context = ctx.applicationContext
         val wm = WallpaperManager.getInstance(context)
         val current = runCatching { wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("id", Int.MIN_VALUE)
-        val file = File(context.filesDir, FILE)
-        if (file.exists() && current >= 0 && current == saved) BitmapFactory.decodeFile(file.path) else null
+        val file = File(context.filesDir, name)
+        if (file.exists() && current >= 0 && current == saved) runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull() else null
     }
 
     /** The home wallpaper's main colors (ARGB), brightest role first, or empty if unknown. */

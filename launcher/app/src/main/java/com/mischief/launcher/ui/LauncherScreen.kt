@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.VerticalPager
@@ -292,14 +293,17 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         )
     }
 
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            // Darken the wallpaper as the drawer slides in.
-            val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
-            val own = settings.drawerOwnTheme
-            drawRect((if (own) Color(settings.drawerTint) else Color.Black).copy(alpha = (if (own) settings.drawerDim else 0.72f) * progress))
-        },
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        // Sideways, the whole wallpaper fitted to the screen (when the launcher has a copy).
+        SidewaysWallpaper(settings.fitWallpaperSideways)
+        Spacer(
+            Modifier.fillMaxSize().drawBehind {
+                // Darken the wallpaper as the drawer slides in.
+                val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                val own = settings.drawerOwnTheme
+                drawRect((if (own) Color(settings.drawerTint) else Color.Black).copy(alpha = (if (own) settings.drawerDim else 0.72f) * progress))
+            },
+        )
         VerticalPager(
             state = pagerState,
             beyondViewportPageCount = 1,

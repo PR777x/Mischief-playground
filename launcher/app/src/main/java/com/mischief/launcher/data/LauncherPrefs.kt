@@ -216,6 +216,8 @@ data class LauncherSettings(
     val searchContacts: Boolean = false,
     /** Turn with the phone into landscape (as the phone's rotation lock allows). Tablets always do. */
     val turnWithPhone: Boolean = true,
+    /** Sideways, show the whole wallpaper (over a soft blurred fill) instead of a zoomed-in middle. */
+    val fitWallpaperSideways: Boolean = true,
     /** Whether the home search button opens the drawer ready to type, or just opens it. */
     val searchButtonTypes: Boolean = true,
     /** Background opacity of the home search button (0 = just the magnifier). */
@@ -553,6 +555,7 @@ class LauncherPrefs(context: Context) {
             put("searchCalculator", st.searchCalculator)
             put("searchContacts", st.searchContacts)
             put("followRotation", st.turnWithPhone)
+            put("fitWallpaperSideways", st.fitWallpaperSideways)
             put("searchButtonTypes", st.searchButtonTypes)
             put("homeSearchAlpha", st.homeSearchAlpha.toDouble())
             put("drawerSearchAlpha", st.drawerSearchAlpha.toDouble())
@@ -651,6 +654,7 @@ class LauncherPrefs(context: Context) {
                 searchContacts = bool("searchContacts", d.searchContacts),
                 // Saved as "turnWithPhone" (off) by one release that locked phones upright by mistake: ignored.
                 turnWithPhone = bool("followRotation", d.turnWithPhone),
+                fitWallpaperSideways = bool("fitWallpaperSideways", d.fitWallpaperSideways),
                 searchButtonTypes = bool("searchButtonTypes", d.searchButtonTypes),
                 homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha),
                 drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha),
