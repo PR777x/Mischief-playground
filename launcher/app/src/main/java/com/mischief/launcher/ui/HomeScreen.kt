@@ -624,9 +624,9 @@ object HomeArea {
 }
 
 /** A flick up opens the drawer if it travels at least this far... */
-private val FLICK_MIN_DISTANCE = 40.dp
+private val FLICK_MIN_DISTANCE = 28.dp
 /** ...at least this fast. Slow or tiny drags don't count, so it won't open by accident. */
-private val FLICK_MIN_VELOCITY = 900.dp
+private val FLICK_MIN_VELOCITY = 650.dp
 
 /**
  * Watches drags on the home screen that nothing else used. A long enough pull down

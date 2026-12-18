@@ -92,4 +92,12 @@ class LookPartsTest {
         assertTrue(LauncherPrefs.decode(JSONObject("""{"seeded":true}""")).onboarded)
         assertFalse(LauncherPrefs.decode(JSONObject("{}")).onboarded)
     }
+
+    @Test
+    fun homeRotatesUnlessTurnedOff() {
+        // One release saved "turnWithPhone": false for everyone by mistake: that's ignored.
+        assertEquals(true, LauncherPrefs.decodeSettings(org.json.JSONObject("""{"turnWithPhone": false}""")).turnWithPhone)
+        val off = LauncherSettings(turnWithPhone = false)
+        assertEquals(false, LauncherPrefs.decodeSettings(org.json.JSONObject(LauncherPrefs.encodeSettings(off).toString())).turnWithPhone)
+    }
 }

@@ -135,6 +135,19 @@
             </intent-filter>
         </activity>
 
+        <!-- An app asking to put its widget on home (Icon Pack Studio's "Add widget", say). -->
+        <activity
+            android:name=".ui.PinWidgetActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Pin">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Optional: shows notifications next to apps, once the user grants access. -->
         <service
             android:name=".notifications.NotificationListener"

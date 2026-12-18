@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /** How far up (as a share of the screen) a slow pull must go before letting go opens the drawer. */
-private const val DRAWER_OPEN_FRACTION = 0.25f
+private const val DRAWER_OPEN_FRACTION = 0.18f
 
 private data class AppSheetTarget(val entry: AppEntry, val folderId: String?)
 
@@ -303,7 +303,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         VerticalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
-            // Let go a quarter of the way up and the drawer opens (the default is halfway).
+            // Let go under a fifth of the way up and the drawer opens (the default is halfway).
             flingBehavior = PagerDefaults.flingBehavior(pagerState, snapPositionalThreshold = DRAWER_OPEN_FRACTION),
             modifier = Modifier.fillMaxSize(),
         ) { page ->

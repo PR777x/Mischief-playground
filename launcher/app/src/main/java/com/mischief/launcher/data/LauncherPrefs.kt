@@ -214,8 +214,8 @@ data class LauncherSettings(
     /** Drawer search also answers sums and finds contacts. */
     val searchCalculator: Boolean = true,
     val searchContacts: Boolean = false,
-    /** Turn with the phone into landscape. Tablets always do. */
-    val turnWithPhone: Boolean = false,
+    /** Turn with the phone into landscape (as the phone's rotation lock allows). Tablets always do. */
+    val turnWithPhone: Boolean = true,
     /** Whether the home search button opens the drawer ready to type, or just opens it. */
     val searchButtonTypes: Boolean = true,
     /** Background opacity of the home search button (0 = just the magnifier). */
@@ -552,7 +552,7 @@ class LauncherPrefs(context: Context) {
             put("hiddenLock", st.hiddenLock)
             put("searchCalculator", st.searchCalculator)
             put("searchContacts", st.searchContacts)
-            put("turnWithPhone", st.turnWithPhone)
+            put("followRotation", st.turnWithPhone)
             put("searchButtonTypes", st.searchButtonTypes)
             put("homeSearchAlpha", st.homeSearchAlpha.toDouble())
             put("drawerSearchAlpha", st.drawerSearchAlpha.toDouble())
@@ -649,7 +649,8 @@ class LauncherPrefs(context: Context) {
                 hiddenLock = bool("hiddenLock", d.hiddenLock),
                 searchCalculator = bool("searchCalculator", d.searchCalculator),
                 searchContacts = bool("searchContacts", d.searchContacts),
-                turnWithPhone = bool("turnWithPhone", d.turnWithPhone),
+                // Saved as "turnWithPhone" (off) by one release that locked phones upright by mistake: ignored.
+                turnWithPhone = bool("followRotation", d.turnWithPhone),
                 searchButtonTypes = bool("searchButtonTypes", d.searchButtonTypes),
                 homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha),
                 drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha),

@@ -67,8 +67,8 @@ real apps' icons.*
   screen? Turn on **Shrink to fit**. The icon size slider has marks showing how many
   slots fit with no scrolling at each size ("7" sits at the biggest size seven fit,
   search included); your own count is highlighted, and tapping a mark snaps to it.
-- Swipe up anywhere on home for the app drawer. A slow pull opens it once you're a
-  quarter of the way up; a quick short flick opens it right away. Small or slow nudges
+- Swipe up anywhere on home for the app drawer. A slow pull opens it once you're under a
+  fifth of the way up; a quick short flick opens it right away. Small or slow nudges
   don't, so it won't open by accident.
 - When your apps sit at the top, the clock moves to the bottom, out of their way. Or
   place it yourself: **top, middle or bottom** for a column or row (it steps just above or
@@ -88,6 +88,8 @@ real apps' icons.*
   **Move & resize** outlines it right on the home screen, leaving it fully visible: drag it anywhere, pull the
   corner to size it, and watch the live size in the bar above it; tap Done (or Back). Its original spot stays reserved, so moving it never
   shuffles your apps. **Reset size & position** puts it back.
+- Apps can offer you their widget too (Icon Pack Studio's **Add widget**, say): the
+  launcher asks, then adds it under the others.
 - **Now playing**: whatever's playing (Spotify, YouTube Music, podcasts...) shows under the
   clock with its art, title and previous / play-pause / next. Tap it to open the app.
   Needs notification access; turn it off on the Clock page.
@@ -98,8 +100,8 @@ real apps' icons.*
 - **Gestures** (Home page): pick what **swipe down** and **double-tap** on empty space do:
   nothing, notifications, quick settings, search, lock the phone, open an app of your
   choice, or open Customize. Swipe down opens notifications unless you change it.
-- **Landscape and tablets**: turn the phone sideways (with **Rotate with the phone** on,
-  in System) and home splits in two: the clock and widgets on one side, your apps on
+- **Landscape and tablets**: turn the phone sideways (**Rotate with the phone** is on
+  unless you turn it off in System) and home splits in two: the clock and widgets on one side, your apps on
   the other. Tablets always rotate.
 
 **App drawer: search first**
