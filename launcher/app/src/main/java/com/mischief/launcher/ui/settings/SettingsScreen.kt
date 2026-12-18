@@ -225,6 +225,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val screenDp = LocalConfiguration.current.screenWidthDp.toFloat()
     var pastingCode by remember { mutableStateOf(false) }
+    var pickingIconPack by remember { mutableStateOf(false) }
 
     /**
      * Puts on the switched-on parts of a preset or theme, sets its wallpaper if that part is
@@ -590,6 +591,20 @@ fun SettingsScreen(onBack: () -> Unit) {
                         IconColor.ORIGINAL -> "Original"
                     }
                 }) { v -> update { it.copy(iconColor = v) } }
+            }
+            item {
+                val packLabel = remember(s.iconPack) {
+                    if (s.iconPack.isBlank()) null
+                    else runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(s.iconPack, 0)).toString() }.getOrNull()
+                }
+                ClickRow(
+                    "Icon pack",
+                    when {
+                        s.iconPack.isBlank() -> "The apps' own icons. Packs made for other launchers work too"
+                        packLabel == null -> "The pack isn't installed any more; using the apps' own icons"
+                        else -> "$packLabel \u2013 pick Original color to see its colors"
+                    },
+                ) { pickingIconPack = true }
             }
             item {
                 ChoiceRow("Icon shape", IconShape.entries, s.iconShape, {
@@ -1162,6 +1177,16 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
     if (showAlarmApps) {
         AlarmAppsDialog(s.alarmMutedApps, onChange = { muted -> update { it.copy(alarmMutedApps = muted) } }) { showAlarmApps = false }
+    }
+    if (pickingIconPack) {
+        IconPackDialog(
+            current = s.iconPack,
+            onDismiss = { pickingIconPack = false },
+            onPick = { pkg ->
+                pickingIconPack = false
+                prefs.updateSettings { it.copy(iconPack = pkg) }
+            },
+        )
     }
     if (pastingCode) {
         ThemeCodeDialog(
@@ -1840,6 +1865,55 @@ private fun GestureRow(
 }
 
 /** A searchable list of apps to pick one from. */
+/** Installed icon packs, plus "none" and a link to find more. */
+@Composable
+private fun IconPackDialog(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    var packs by remember { mutableStateOf<List<com.mischief.launcher.data.IconPackInfo>?>(null) }
+    LaunchedEffect(Unit) {
+        packs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.mischief.launcher.data.IconPacks.installed(context) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Icon pack") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                item { PackChoice("The apps' own icons", current.isBlank()) { onPick("") } }
+                val list = packs
+                if (list == null) {
+                    item { Text("Looking for icon packs\u2026", color = Subtle, modifier = Modifier.padding(vertical = 10.dp)) }
+                } else {
+                    items(list, key = { it.packageName }) { pack -> PackChoice(pack.label, pack.packageName == current) { onPick(pack.packageName) } }
+                    if (list.isEmpty()) item {
+                        Text("No icon packs installed. Most packs for Nova, ADW or Lawnchair work here.", color = Subtle, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                }
+                item {
+                    Text(
+                        "Find icon packs",
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val market = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://search?q=icon%20pack")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { context.startActivity(market) }.onFailure {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }
+                        }.padding(vertical = 12.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun PackChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = onClick)
+        Text(label, fontSize = 16.sp, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
 @Composable
 private fun AppPickDialog(
     apps: List<com.mischief.launcher.data.AppInfo>,
@@ -2471,6 +2545,7 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Hidden apps", SettingsPage.NOTIFICATIONS, ""),
     SettingEntry("Home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Switch home app", SettingsPage.SYSTEM, ""),
+    SettingEntry("Icon pack", SettingsPage.ICONS, "icons theme pack nova adw"),
     SettingEntry("Run first-time setup again", SettingsPage.SYSTEM, "onboarding welcome"),
     SettingEntry("Backup", SettingsPage.SYSTEM, ""),
     SettingEntry("Save a backup", SettingsPage.SYSTEM, ""),

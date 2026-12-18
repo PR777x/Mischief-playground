@@ -24,6 +24,25 @@
 
     <!-- Android 11+ package visibility: which other apps the launcher may see. -->
     <queries>
+        <!-- Icon packs made for other launchers announce themselves with these. -->
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.teslacoilsw.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.gau.go.launcherex.theme" />
+        </intent>
+        <intent>
+            <action android:name="com.anddoes.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.fede.launcher.THEME_ICONPACK" />
+        </intent>
         <!-- Clock apps, so the next-alarm readout can tell their alarms from other apps'. -->
         <intent>
             <action android:name="android.intent.action.SHOW_ALARMS" />

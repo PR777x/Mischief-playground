@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -43,10 +45,33 @@ class IconLoader(private val context: Context, private val repository: AppReposi
 
     fun clear() = cache.evictAll()
 
-    private fun cacheKey(app: AppInfo, style: IconStyle) = "${app.key}|$style"
+    /** The icon pack in use ("" for the apps' own icons). */
+    @Volatile var packName: String = ""
+        private set
+    @Volatile private var pack: IconPack? = null
+
+    /** Switches icon pack; cached icons are dropped so they redraw from the new pack. */
+    suspend fun usePack(name: String) = withContext(Dispatchers.IO) {
+        if (name == packName) return@withContext
+        pack = if (name.isBlank()) null else IconPack.load(context, name)
+        packName = if (pack == null) "" else name
+        cache.evictAll()
+        _packVersion.value++
+    }
+
+    private val _packVersion = MutableStateFlow(0)
+    /** Bumps whenever the icon pack changes, so icons on screen reload. */
+    val packVersion: StateFlow<Int> = _packVersion
+
+    private fun cacheKey(app: AppInfo, style: IconStyle) = "${app.key}|$style|$packName"
 
     private fun render(info: LauncherActivityInfo, app: AppInfo, style: IconStyle): LoadedIcon? {
-        val icon = info.getIcon(context.resources.displayMetrics.densityDpi) ?: return null
+        val dpi = context.resources.displayMetrics.densityDpi
+        pack?.drawableFor(app.packageName, app.className, dpi)?.let { themed ->
+            val drawable = if (app.isWorkProfile) context.packageManager.getUserBadgedIcon(themed, app.user) else themed
+            return LoadedIcon(drawable.toBitmap(sizePx, sizePx).asImageBitmap(), isMonochrome = false)
+        }
+        val icon = info.getIcon(dpi) ?: return null
         if (style == IconStyle.MONOCHROME &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             icon is AdaptiveIconDrawable

@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,8 +102,9 @@ fun AppIcon(app: AppInfo, settings: LauncherSettings, size: Dp, showDot: Boolean
     val accent = MaterialTheme.colorScheme.primary
     val variant = if (settings.iconColor == IconColor.ORIGINAL) IconStyle.COLOR else IconStyle.MONOCHROME
     val loader = LocalContext.current.launcherApp.icons
-    var icon by remember(app.key, variant) { mutableStateOf(loader.cached(app, variant)) }
-    LaunchedEffect(app.key, variant) {
+    val packVersion by loader.packVersion.collectAsState()
+    var icon by remember(app.key, variant, packVersion) { mutableStateOf(loader.cached(app, variant)) }
+    LaunchedEffect(app.key, variant, packVersion) {
         if (icon == null) icon = loader.load(app, variant)
     }
 
