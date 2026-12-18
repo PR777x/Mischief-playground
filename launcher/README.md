@@ -81,16 +81,26 @@ real apps' icons.*
   uses a city you type, or your phone's rough location. °F or °C.
 - **A summary line** under the clock (optional): what's next on your calendar today
   ("Standup at 10:30") and your screen time so far.
-- **One widget** under the clock (your fitness widget, say). Long-press it to set its width,
-  height, side (left, center, right) and how far up or down it sits, swap it or remove it.
+- **Widgets** under the clock, up to six stacked (your fitness widget and a calendar, say).
+  Each keeps its own size and place. Long-press one to set its width, height, side (left,
+  center, right) and how far up or down it sits, move it above or below the others, swap it
+  or remove it.
   **Move & resize** outlines it right on the home screen, leaving it fully visible: drag it anywhere, pull the
   corner to size it, and watch the live size in the bar above it; tap Done (or Back). Its original spot stays reserved, so moving it never
   shuffles your apps. **Reset size & position** puts it back.
+- **Now playing**: whatever's playing (Spotify, YouTube Music, podcasts...) shows under the
+  clock with its art, title and previous / play-pause / next. Tap it to open the app.
+  Needs notification access; turn it off on the Clock page.
 - The newest notification shows as a small pill under the clock. Tap it to open it.
   Apps with notifications get a dot (both optional, need notification access).
-- Swipe up: app drawer. Swipe down: notification shade. Long-press empty space: a small
-  menu (add a widget, arrange home, focus mode, wallpaper, Customize). Optional
-  double-tap on empty space to lock the phone.
+- Swipe up: app drawer. Long-press empty space: a small menu (add a widget, arrange
+  home, focus mode, wallpaper, Customize).
+- **Gestures** (Home page): pick what **swipe down** and **double-tap** on empty space do:
+  nothing, notifications, quick settings, search, lock the phone, open an app of your
+  choice, or open Customize. Swipe down opens notifications unless you change it.
+- **Landscape and tablets**: turn the phone sideways (with **Rotate with the phone** on,
+  in System) and home splits in two: the clock and widgets on one side, your apps on
+  the other. Tablets always rotate.
 
 **App drawer: search first**
 - The keyboard is already up when the drawer opens (you can turn that off).
@@ -100,6 +110,11 @@ real apps' icons.*
   prefixes, word starts, initials ("gm" finds Google Maps) and ignores accents. Apps you
   open more often win ties. Press Go to open the top result, or search the web when
   nothing matches.
+- **Calculator**: type a sum (`12*4`, `15% * 80`, `(3+4)^2`) and the answer shows right
+  by the search bar. Tap it to copy.
+- **Contacts** (off unless you turn it on in App drawer & search, which asks for contacts
+  permission): people matching your search show under the apps. Tap to open their card,
+  or the phone button to dial. Read on your phone only.
 - Below that is every app A–Z, with letter headers and an optional letter strip for
   jumping, or **by category** (Social & chat, Work, Music, Games...). Categories come
   from what each app declares, or a guess from its name; move any app from its
@@ -129,6 +144,16 @@ real apps' icons.*
   a schedule (say 9 to 5 on weekdays).
 - A pill under the clock shows it's on and until when; tap it to turn it off.
 - Hidden apps still come up in search, behind a 5-second "Open anyway".
+
+**Hidden apps** (long-press an app → Hide) are gone from home, the drawer and search.
+They're listed under Notifications & hidden apps; turn on **Lock hidden apps** and that
+list asks for your fingerprint, face or screen lock first (the phone's own, so there's no
+extra PIN to forget).
+
+**First run**: a short setup the first time the launcher opens: pick a full look (with its
+wallpaper if you like), turn on notification and usage access with a line on what each is
+for, and make it your home app. Every step can be skipped. Run it again from System →
+**Run first-time setup again**.
 
 **Long-press any app**
 - Its own shortcuts (e.g. "New message"), when this is your default launcher.
@@ -163,7 +188,14 @@ instead. It never scrolls away: your real home screen in miniature,
 laid out at full size and shrunk, beside a few icons at the exact size home draws them
 ("48 dp on your home · shrunk from 64 so all 7 fit").
 
-- **Themes**: 25 one-tap presets that set two colors, icon look and clock font together:
+- **Put on** chips choose what tapping a look changes: **Colors**, **Icons & sizes**,
+  **Clock**, **Layout** and **Wallpaper**. Borrow just a theme's colors, say. Everything a
+  look changes can be undone from the snackbar that pops up.
+- **Full looks**: Minimal, Bold, Thumb, Zen and Neon each set the whole home screen:
+  layout and where the apps sit, icon and clock size, clock font and spot, colors, and
+  a matching wallpaper (when Wallpaper is on). Sizes are worked out for your screen's
+  width, so a look fits the same on a small phone and a big one.
+- **Color themes**: 25 one-tap presets that set two colors, icon look and clock font together:
   Ember, Carnival, Neon, Midnight, Mono, Crimson, Abyss, Synthwave, Phantom, Toxic,
   Sunset, Gilded, Frost, Sakura, Aurora, Vaporwave, Noir, Inferno, Matrix, Royal,
   Deep Sea, Blood Moon, White (white plates, dark glyphs), Black, and Wallpaper (takes its accent from your wallpaper). The second
@@ -173,8 +205,14 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
 - **Your themes**: set things how you like, then **Save this look** and name it. Tap a
   saved theme to put it back on; once you change something, **Save changes** or **Save
   as new** appear. Long-press one to rename, save the current look into it, or delete it.
-  A theme keeps colors, icon style, glow, clock font, drawer colors and the search
-  backgrounds, and leaves your layout and sizes alone.
+  A theme keeps the whole look (colors, icons and sizes, clock, layout); the Put on chips
+  choose which parts come back.
+- **Share a look**: **Share this look** (or Share on a saved theme) sends a short
+  `mischief-theme:` code. Someone else copies it and taps **Paste a theme code** to put
+  it on or keep it. The code holds only the look, never your apps or anything personal.
+- **Icon packs**: on the Icons page, pick any installed icon pack made for Nova, ADW,
+  Lawnchair and the like. Apps the pack doesn't cover keep their own icon. Choose
+  **Original** icon color to see the pack's colors.
 - **Icon plate**: glass (see-through), white or black, under the icon shape.
 - **Wallpapers to match**: 16 wallpapers the launcher draws itself in your theme's
   colors, five made for each layout (listed first for the one you use):
@@ -217,9 +255,9 @@ laid out at full size and shrunk, beside a few icons at the exact size home draw
 - **Weather & today**: weather on or off, the place, units, next event, screen time.
 - **Home layout**: arc, column or row, and where it goes. Tap a spot on the little phone
   (any of 9 for a column or row, a corner for the arc). Arc size and arc line, search
-  button, swipe down for notifications, arrange home, double-tap to lock.
-- **Widget**: add, change or remove the home-screen widget, and set its width, height,
-  side and position.
+  button, arrange home, and what swipe down and double-tap do.
+- **Widgets**: add or remove home-screen widgets (size, move and reorder them by
+  long-pressing one on home).
 - **App drawer**: A–Z or by category, keyboard on open, letter strip and its letter size,
   and text size. **App drawer colors** (on Theme & colors): keep the main theme or give
   the drawer its own accent, background color and strength. Sliding along the letter strip swells the letters under
@@ -293,10 +331,10 @@ access": open **Settings → Apps → Mischief Launcher**, tap the **⋮** menu,
 restricted settings**, then try again. On Samsung, if that option isn't there, check that
 **Auto Blocker** (Settings → Security and privacy) isn't on.
 
-### Double-tap to lock
+### Lock the phone from a gesture
 
 Turning the screen off without making you type your PIN next time needs an accessibility
-service. Turn on **Double-tap to lock** in Customize, then **Mischief Launcher:
+service. Set **Double-tap** (or Swipe down) to **Lock the phone** on the Home page, then **Mischief Launcher:
 double-tap to lock** under Accessibility → Installed apps. That service listens to
 nothing and reads nothing on screen; it only locks the phone. Needs Android 9+.
 
@@ -337,13 +375,19 @@ app/src/main/java/com/mischief/launcher/
   LauncherApp.kt               app-wide singletons
   data/
     AppRepository.kt           list of installed apps, kept up to date
-    IconLoader.kt              icon loading, themed monochrome icons, cache
+    IconLoader.kt              icon loading, themed monochrome icons, icon packs, cache
+    IconPacks.kt               finding icon packs and reading their appfilter.xml
+    LookParts.kt               the parts of a look (colors, icons, clock, layout),
+                               theme share codes (unit tested)
+    Calculator.kt              sums typed into search (unit tested)
+    ContactSearch.kt           contacts matching a search, with permission
+    CrashLog.kt                saves the last crash for Settings → System
     UsageRepository.kt         phone-wide app usage (with usage access), app sizes,
                                screen time today
     WeatherRepository.kt       Open-Meteo weather and city search, cached
     DailySummary.kt            next calendar event and screen time (unit tested)
-    WidgetSlot.kt              the home-screen widget: host, binding, setup
-    WidgetFrame.kt             the widget's size and position, kept on screen
+    WidgetSlot.kt              the home-screen widgets: host, binding, setup, order, places
+    WidgetFrame.kt             a widget's size and position, kept on screen (unit tested)
     Categories.kt              drawer categories (unit tested)
     Focus.kt                   focus mode rules and schedule (unit tested)
     IconFit.kt                 icon sizes that fit a row or column (unit tested)
@@ -352,7 +396,8 @@ app/src/main/java/com/mischief/launcher/
                                (unit tested)
     LauncherPrefs.kt           everything you set up (favorites, folders, settings,
                                launch history), saved as JSON
-  notifications/               notification listener and what it publishes to the UI
+  notifications/               notification listener and what it publishes to the UI;
+                               NowPlaying.kt follows the playing media session
   update/                      in-app updater: GitHub releases, download, install
   lock/LockService.kt          the accessibility service behind double-tap to lock
   ui/
@@ -366,7 +411,9 @@ app/src/main/java/com/mischief/launcher/
     AlphabetScroller.kt        the letter strip
     Components.kt              app icons (colors, shapes, glow), rows, folders
     Sheets.kt                  long-press menus, folder pop-ups, dialogs
-    WidgetUi.kt                the widget on home, widget picker, home menu
+    WidgetUi.kt                the widgets on home, widget picker, widget and home menus
+    NowPlayingUi.kt            the now-playing card
+    Onboarding.kt              the first-run setup
     FocusUi.kt                 focus pill, focus sheets, "Open anyway", category picker
     ArrangeHome.kt             drag to reorder the home screen
     Search.kt                  search ranking (unit tested)
@@ -377,10 +424,13 @@ app/src/main/java/com/mischief/launcher/
     Wallpapers.kt              drawing the matching wallpapers, gallery, setting them
     settings/                  the Customize screen
   util/LauncherActions.kt      launching apps, shortcuts, system intents
+  util/DeviceAuth.kt           fingerprint / face / screen-lock check for hidden apps
 app/src/main/res/font/         bundled clock fonts (licenses in licenses/fonts/)
 ```
 
-**Adding a theme preset**: add a `ThemePreset` to `ThemePresets` in `ui/Theme.kt`.
+**Adding a theme preset**: add a `ThemePreset` to `ThemePresets` (colors) or `FullLooks`
+(whole home screen) in `ui/Theme.kt`. A new look setting must also be added to its part in
+`data/LookParts.kt`, so presets, saved themes and share codes carry it.
 
 **Adding a wallpaper**: add a value to `WallpaperStyle` in `data/WallpaperArt.kt` and draw
 it in `drawWallpaper` in `ui/Wallpapers.kt`, using the palette and keeping it dark where
@@ -399,5 +449,5 @@ Roughly easiest first:
 - **Labels in column / row**: optional app names next to the icons.
 - **Steps or weather details** in the summary line (Health Connect, hourly forecast).
 - **Two arcs**: a smaller inner ring for a second set of apps.
-- **Icon packs**: read the `appfilter.xml` of installed icon packs.
-- **More than one widget**, or widgets in their own swipe-right page.
+- **Icon pack masks**: draw uncovered apps on the pack's own back plate (`iconback`).
+- **Widgets on their own page**, swipe right from home.
