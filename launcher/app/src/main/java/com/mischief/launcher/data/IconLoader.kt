@@ -51,13 +51,24 @@ class IconLoader(private val context: Context, private val repository: AppReposi
     @Volatile private var pack: IconPack? = null
 
     /** Switches icon pack; cached icons are dropped so they redraw from the new pack. */
-    suspend fun usePack(name: String) = withContext(Dispatchers.IO) {
-        if (name == packName) return@withContext
-        pack = if (name.isBlank()) null else IconPack.load(context, name)
+    suspend fun usePack(name: String, force: Boolean = false) = withContext(Dispatchers.IO) {
+        // Already in use (or already none): nothing to do unless asked to read it again.
+        if (!force && name == packName && (name.isNotBlank() || _packIcons.value == PACK_NONE)) return@withContext
+        val loaded = if (name.isBlank()) null else IconPack.load(context, name)
+        pack = loaded?.takeIf { it.size > 0 }
         packName = if (pack == null) "" else name
+        _packIcons.value = when {
+            name.isBlank() -> PACK_NONE
+            loaded == null -> PACK_MISSING
+            else -> loaded.size
+        }
         cache.evictAll()
         _packVersion.value++
     }
+
+    private val _packIcons = MutableStateFlow(PACK_NONE)
+    /** How many apps the chosen pack covers; [PACK_NONE] or [PACK_MISSING] otherwise. */
+    val packIcons: StateFlow<Int> = _packIcons
 
     private val _packVersion = MutableStateFlow(0)
     /** Bumps whenever the icon pack changes, so icons on screen reload. */
@@ -96,5 +107,10 @@ class IconLoader(private val context: Context, private val repository: AppReposi
         layer.setBounds(-inset, -inset, size + inset, size + inset)
         layer.draw(Canvas(bitmap))
         return bitmap
+    }
+
+    companion object {
+        const val PACK_NONE = -1
+        const val PACK_MISSING = -2
     }
 }

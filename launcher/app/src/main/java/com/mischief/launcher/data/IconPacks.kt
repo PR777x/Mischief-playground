@@ -73,31 +73,58 @@ object IconPacks {
 
 /** One icon pack, loaded: finds the pack's drawable for an app's component, if it has one. */
 class IconPack private constructor(private val res: Resources, private val pkg: String, private val map: Map<String, String>) {
+    /** How many apps the pack has an icon for. */
     val size get() = map.size
 
+    /** Package → a drawable, for apps whose launch activity the pack names differently. */
+    private val byPackage: Map<String, String> = HashMap<String, String>().also { m ->
+        map.forEach { (key, drawable) -> m.putIfAbsent(key.substringBefore('/'), drawable) }
+    }
+    private val ids = HashMap<String, Int>()
+
     @SuppressLint("DiscouragedApi") // Icon packs are looked up by name: that's the format.
+    private fun idOf(name: String): Int = ids.getOrPut(name) {
+        res.getIdentifier(name, "drawable", pkg).takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", pkg)
+    }
+
     fun drawableFor(packageName: String, className: String, densityDpi: Int): Drawable? {
-        val name = map["$packageName/$className"] ?: return null
-        val id = res.getIdentifier(name, "drawable", pkg)
+        val name = map["$packageName/$className"] ?: byPackage[packageName] ?: return null
+        val id = idOf(name)
         if (id == 0) return null
         return runCatching { res.getDrawableForDensity(id, densityDpi, null) }.getOrNull()
     }
 
     companion object {
+        /**
+         * Packs keep their list in res/xml/appfilter.xml, res/raw/appfilter.xml (Icon Pack
+         * Studio and others) or assets/appfilter.xml. The first one with entries wins.
+         */
         @SuppressLint("DiscouragedApi")
-        fun load(context: Context, pkg: String): IconPack? = runCatching {
-            val res = context.packageManager.getResourcesForApplication(pkg)
-            val xmlId = res.getIdentifier("appfilter", "xml", pkg)
-            val map = if (xmlId != 0) {
-                res.getXml(xmlId).use { IconPacks.parseAppFilter(it) }
-            } else {
-                res.assets.open("appfilter.xml").use { input ->
+        fun load(context: Context, pkg: String): IconPack? {
+            val res = runCatching { context.packageManager.getResourcesForApplication(pkg) }.getOrNull() ?: return null
+            fun plain(open: () -> java.io.InputStream): Map<String, String> = runCatching {
+                open().use { input ->
                     val parser = XmlPullParserFactory.newInstance().newPullParser()
                     parser.setInput(input, null)
                     IconPacks.parseAppFilter(parser)
                 }
+            }.getOrDefault(emptyMap())
+            val sources = listOf<() -> Map<String, String>>(
+                {
+                    val id = res.getIdentifier("appfilter", "xml", pkg)
+                    if (id == 0) emptyMap() else runCatching { res.getXml(id).use { IconPacks.parseAppFilter(it) } }.getOrDefault(emptyMap())
+                },
+                {
+                    val id = res.getIdentifier("appfilter", "raw", pkg)
+                    if (id == 0) emptyMap() else plain { res.openRawResource(id) }
+                },
+                { plain { res.assets.open("appfilter.xml") } },
+            )
+            for (source in sources) {
+                val map = source()
+                if (map.isNotEmpty()) return IconPack(res, pkg, map)
             }
-            IconPack(res, pkg, map)
-        }.getOrNull()
+            return IconPack(res, pkg, emptyMap())
+        }
     }
 }

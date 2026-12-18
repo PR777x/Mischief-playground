@@ -616,12 +616,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                     if (s.iconPack.isBlank()) null
                     else runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(s.iconPack, 0)).toString() }.getOrNull()
                 }
+                val packIcons by launcher.icons.packIcons.collectAsState()
                 ClickRow(
                     "Icon pack",
                     when {
                         s.iconPack.isBlank() -> "The apps' own icons. Packs made for other launchers work too"
                         packLabel == null -> "The pack isn't installed any more; using the apps' own icons"
-                        else -> "$packLabel \u2013 pick Original color to see its colors"
+                        packIcons == 0 -> "$packLabel has no icons this launcher can read yet. In Icon Pack Studio, apply or export the pack, then pick it here again"
+                        packIcons > 0 -> "$packLabel \u00b7 $packIcons icons. Pick Original color to see its colors"
+                        else -> "$packLabel \u2013 loading\u2026"
                     },
                 ) { pickingIconPack = true }
             }
@@ -1243,6 +1246,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             onPick = { pkg ->
                 pickingIconPack = false
                 prefs.updateSettings { it.copy(iconPack = pkg) }
+                // Picking it again re-reads it: a pack edited in Icon Pack Studio has new icons.
+                scope.launch {
+                    launcher.icons.usePack(pkg, force = true)
+                    val n = launcher.icons.packIcons.value
+                    if (pkg.isNotBlank() && n == 0) Toast.makeText(context, "No icons in that pack could be read", Toast.LENGTH_LONG).show()
+                    else if (n > 0) Toast.makeText(context, "Icon pack on: $n icons", Toast.LENGTH_SHORT).show()
+                }
             },
         )
     }
@@ -1941,7 +1951,9 @@ private fun IconPackDialog(current: String, onDismiss: () -> Unit, onPick: (Stri
                 if (list == null) {
                     item { Text("Looking for icon packs\u2026", color = Subtle, modifier = Modifier.padding(vertical = 10.dp)) }
                 } else {
-                    items(list, key = { it.packageName }) { pack -> PackChoice(pack.label, pack.packageName == current) { onPick(pack.packageName) } }
+                    items(list, key = { it.packageName }) { pack ->
+                        PackChoice(pack.label, pack.packageName == current, pack.packageName) { onPick(pack.packageName) }
+                    }
                     if (list.isEmpty()) item {
                         Text("No icon packs installed. Most packs for Nova, ADW or Lawnchair work here.", color = Subtle, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                     }
@@ -1965,10 +1977,14 @@ private fun IconPackDialog(current: String, onDismiss: () -> Unit, onPick: (Stri
 }
 
 @Composable
-private fun PackChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun PackChoice(label: String, selected: Boolean, packageName: String? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.RadioButton(selected = selected, onClick = onClick)
-        Text(label, fontSize = 16.sp, modifier = Modifier.padding(start = 6.dp))
+        Column(Modifier.padding(start = 6.dp)) {
+            Text(label, fontSize = 16.sp)
+            // Two packs can share a name (an exported pack and the app that made it).
+            if (packageName != null) Text(packageName, fontSize = 12.sp, color = Subtle)
+        }
     }
 }
 
