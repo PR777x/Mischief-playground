@@ -112,11 +112,11 @@ fun HomeScreen(
     onSwipeUp: () -> Unit = {},
     /** Double-tap on empty space, or null to leave double-taps alone (single taps stay instant). */
     onDoubleTapEmpty: (() -> Unit)? = null,
-    onWidgetLongPress: () -> Unit = {},
+    onWidgetLongPress: (Int) -> Unit = {},
     /** "Move & resize" is on: the widget can be dragged and sized. */
-    widgetEditing: Boolean = false,
+    widgetEditing: Int = android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID,
     /** A move or resize finished: the new frame and the full width it was measured against. */
-    onWidgetEdited: (WidgetFrame, Float) -> Unit = { _, _ -> },
+    onWidgetEdited: (Int, WidgetFrame, Float) -> Unit = { _, _, _ -> },
     onWidgetEditDone: () -> Unit = {},
     /** "Focus on · until 17:00" while focus mode is on, else null. */
     focusStatus: String? = null,
@@ -193,12 +193,11 @@ fun HomeScreen(
                     }
                 }
                 val extras: @Composable () -> Unit = {
-                    HomeWidget(
-                        settings = settings,
+                    HomeWidgets(
                         onLongPress = onWidgetLongPress,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(vertical = 4.dp),
                         preview = preview,
-                        editing = widgetEditing,
+                        editingId = widgetEditing,
                         onEdited = onWidgetEdited,
                         onEditDone = onWidgetEditDone,
                     )

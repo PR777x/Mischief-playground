@@ -30,16 +30,41 @@ fun clampWidgetFrame(f: WidgetFrame, align: ClockAlign, full: Float): WidgetFram
 const val MAX_WIDGET_SHIFT = 600f
 
 
-/** Back to the widget's own height, full width, centered, unmoved. */
-fun LauncherSettings.resetWidgetFrame(): LauncherSettings =
-    copy(widgetHeight = 0f, widgetWidth = 0f, widgetAlign = ClockAlign.CENTER, widgetOffsetX = 0f, widgetOffsetY = 0f)
+/**
+ * Where one home-screen widget sits, in dp. 0 width fills the screen; 0 height uses the
+ * widget's own. Kept per widget, next to its id, since ids belong to this phone.
+ */
+data class WidgetPlacement(
+    val width: Float = 0f,
+    val height: Float = 0f,
+    val align: ClockAlign = ClockAlign.CENTER,
+    val x: Float = 0f,
+    val y: Float = 0f,
+) {
+    val isDefault: Boolean get() = this == WidgetPlacement()
 
-/** Saves a frame from "Move & resize": full width is stored as 0 so it follows the screen. */
-fun LauncherSettings.withWidgetFrame(f: WidgetFrame, fullWidth: Float): LauncherSettings =
-    copy(
-        widgetWidth = if (f.width >= fullWidth - 0.5f) 0f else f.width,
-        widgetHeight = f.height,
-        widgetOffsetX = f.x,
-        widgetOffsetY = f.y,
-    )
+    /** Saves a frame from "Move & resize": full width is stored as 0 so it follows the screen. */
+    fun withFrame(f: WidgetFrame, fullWidth: Float) =
+        copy(width = if (f.width >= fullWidth - 0.5f) 0f else f.width, height = f.height, x = f.x, y = f.y)
 
+    fun encode(): String = "$width;$height;${align.name};$x;$y"
+
+    companion object {
+        fun decode(text: String?): WidgetPlacement {
+            val p = text?.split(';') ?: return WidgetPlacement()
+            if (p.size != 5) return WidgetPlacement()
+            fun f(i: Int, range: ClosedFloatingPointRange<Float>) = (p[i].toFloatOrNull() ?: 0f).coerceIn(range)
+            return WidgetPlacement(
+                width = f(0, 0f..2000f),
+                height = f(1, 0f..MAX_WIDGET_HEIGHT),
+                align = ClockAlign.entries.firstOrNull { it.name == p[2] } ?: ClockAlign.CENTER,
+                x = f(3, -2000f..2000f),
+                y = f(4, -2000f..2000f),
+            )
+        }
+    }
+}
+
+/** The one widget's frame from before widgets were kept apart: moved onto that widget once. */
+fun LauncherSettings.legacyWidgetPlacement() =
+    WidgetPlacement(widgetWidth, widgetHeight, widgetAlign, widgetOffsetX, widgetOffsetY)

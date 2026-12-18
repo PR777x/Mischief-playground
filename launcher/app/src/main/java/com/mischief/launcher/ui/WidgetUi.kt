@@ -1,5 +1,10 @@
 package com.mischief.launcher.ui
 
+import android.appwidget.AppWidgetManager
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import android.app.Activity
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetProviderInfo
@@ -98,7 +103,7 @@ import com.mischief.launcher.data.MIN_WIDGET_HEIGHT
 import com.mischief.launcher.data.MIN_WIDGET_WIDTH
 import com.mischief.launcher.data.WidgetFrame
 import com.mischief.launcher.data.clampWidgetFrame
-import com.mischief.launcher.data.resetWidgetFrame
+import com.mischief.launcher.data.WidgetPlacement
 import com.mischief.launcher.data.widgetBaseLeft
 import com.mischief.launcher.launcherApp
 import kotlinx.coroutines.Dispatchers
@@ -108,18 +113,53 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The height the widget gets: the user's choice, or what the widget asks for. */
-fun widgetHeightDp(settings: LauncherSettings, info: AppWidgetProviderInfo, density: Float): Float =
-    if (settings.widgetHeight > 0f) settings.widgetHeight
+fun widgetHeightDp(placement: WidgetPlacement, info: AppWidgetProviderInfo, density: Float): Float =
+    if (placement.height > 0f) placement.height
     else (info.minHeight / density).coerceIn(MIN_WIDGET_HEIGHT, 260f).coerceAtLeast(96f)
 
 /**
- * The widget on the home screen, if there is one. Long-press it for its menu. With [editing]
+ * The home screen's widgets, top to bottom. [editingId] is the one being moved or resized.
+ */
+@Composable
+fun HomeWidgets(
+    onLongPress: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false,
+    editingId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    onEdited: (Int, WidgetFrame, Float) -> Unit = { _, _, _ -> },
+    onEditDone: () -> Unit = {},
+) {
+    val slot = LocalContext.current.launcherApp.widgets
+    val ids by slot.ids.collectAsState()
+    val placements by slot.placements.collectAsState()
+    if (ids.isEmpty()) return
+    Column(modifier) {
+        ids.forEach { id ->
+            key(id) {
+                HomeWidget(
+                    id = id,
+                    placement = placements[id] ?: WidgetPlacement(),
+                    onLongPress = { onLongPress(id) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    preview = preview,
+                    editing = editingId == id,
+                    onEdited = { f, full -> onEdited(id, f, full) },
+                    onEditDone = onEditDone,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One widget on the home screen. Long-press it for its menu. With [editing]
  * on, it can be dragged to move and resized from its corner; [onEdited] gets the new frame
  * and the full width it was measured against when a drag ends and [onEditDone] when "Done" is tapped.
  */
 @Composable
 fun HomeWidget(
-    settings: LauncherSettings,
+    id: Int,
+    placement: WidgetPlacement,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
     preview: Boolean = false,
@@ -129,24 +169,23 @@ fun HomeWidget(
 ) {
     val context = LocalContext.current
     val slot = context.launcherApp.widgets
-    val id by slot.widgetId.collectAsState()
     val info = remember(id) { slot.info(id) } ?: return
     val density = LocalDensity.current.density
     val currentLongPress by rememberUpdatedState(onLongPress)
-    val heightDp = widgetHeightDp(settings, info, density)
+    val heightDp = widgetHeightDp(placement, info, density)
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val full = maxWidth.value
         val saved = WidgetFrame(
-            width = if (settings.widgetWidth > 0f) settings.widgetWidth else full,
+            width = if (placement.width > 0f) placement.width else full,
             height = heightDp,
-            x = settings.widgetOffsetX,
-            y = settings.widgetOffsetY,
+            x = placement.x,
+            y = placement.y,
         )
         // While a finger is on it, the frame lives here; it's saved when the drag ends.
         var live by remember { mutableStateOf<WidgetFrame?>(null) }
-        val frame = clampWidgetFrame(live ?: saved, settings.widgetAlign, full)
-        val left = widgetBaseLeft(settings.widgetAlign, full, frame.width) + frame.x
+        val frame = clampWidgetFrame(live ?: saved, placement.align, full)
+        val left = widgetBaseLeft(placement.align, full, frame.width) + frame.x
         Box(
             Modifier
                 .offset { IntOffset((left * density).roundToInt(), (frame.y * density).roundToInt()) }
@@ -173,7 +212,7 @@ fun HomeWidget(
             }
             if (editing && !preview) {
                 val frameNow by rememberUpdatedState(frame)
-                val align by rememberUpdatedState(settings.widgetAlign)
+                val align by rememberUpdatedState(placement.align)
                 val commit by rememberUpdatedState(onEdited)
                 WidgetEditOverlay(
                     frame = frame,
@@ -573,19 +612,23 @@ private fun widgetCells(info: AppWidgetProviderInfo, density: Float): String {
     return "${cells(info.minWidth)} \u00d7 ${cells(info.minHeight)}"
 }
 
-/** Long-press menu for the home-screen widget. */
+/** Long-press menu for one home-screen widget. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WidgetMenuSheet(
-    settings: LauncherSettings,
+    id: Int,
     onDismiss: () -> Unit,
-    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onMoveResize: () -> Unit,
     onChange: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val context = LocalContext.current
-    val info = remember { context.launcherApp.widgets.info() }
+    val slot = context.launcherApp.widgets
+    val info = remember(id) { slot.info(id) }
+    val ids by slot.ids.collectAsState()
+    val placements by slot.placements.collectAsState()
+    val placement = placements[id] ?: WidgetPlacement()
+    val index = ids.indexOf(id)
     val density = LocalDensity.current.density
     val screenWidth = LocalConfiguration.current.screenWidthDp.toFloat() - 32f
     ModalBottomSheet(
@@ -593,7 +636,7 @@ fun WidgetMenuSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = SheetColor,
     ) {
-        Column(Modifier.padding(bottom = 16.dp)) {
+        Column(Modifier.padding(bottom = 16.dp).verticalScroll(rememberScrollState())) {
             Text(
                 info?.loadLabel(context.packageManager) ?: "Widget",
                 style = MaterialTheme.typography.titleMedium,
@@ -601,11 +644,13 @@ fun WidgetMenuSheet(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
             SheetRow("Move & resize on the home screen", Icons.Default.Edit, onMoveResize)
-            WidgetSizeControls(settings, info, density, screenWidth, onUpdate)
-            if (settings.widgetHeight > 0f || settings.widgetWidth > 0f || settings.widgetOffsetX != 0f ||
-                settings.widgetOffsetY != 0f || settings.widgetAlign != ClockAlign.CENTER
-            ) {
-                SheetRow("Reset size & position", Icons.Default.Refresh) { onUpdate { it.resetWidgetFrame() } }
+            WidgetSizeControls(placement, info, density, screenWidth) { change -> slot.place(id, change) }
+            if (!placement.isDefault) {
+                SheetRow("Reset size & position", Icons.Default.Refresh) { slot.place(id) { WidgetPlacement() } }
+            }
+            if (ids.size > 1) {
+                if (index > 0) SheetRow("Move above the widget before it", Icons.Default.KeyboardArrowUp) { slot.move(id, -1) }
+                if (index in 0 until ids.lastIndex) SheetRow("Move below the widget after it", Icons.Default.KeyboardArrowDown) { slot.move(id, 1) }
             }
             SheetRow("Change widget", Icons.Default.Star, onChange)
             SheetRow("Remove widget", Icons.Default.Delete, onRemove)
@@ -613,22 +658,22 @@ fun WidgetMenuSheet(
     }
 }
 
-/** Width, height and side sliders, shared by the widget menu and Settings. */
+/** Width, height and side sliders for one widget. */
 @Composable
 fun WidgetSizeControls(
-    settings: LauncherSettings,
+    placement: WidgetPlacement,
     info: AppWidgetProviderInfo?,
     density: Float,
     fullWidth: Float,
-    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onPlace: ((WidgetPlacement) -> WidgetPlacement) -> Unit,
 ) {
-    var width by remember(settings.widgetWidth, fullWidth) {
-        mutableFloatStateOf(if (settings.widgetWidth > 0f) settings.widgetWidth.coerceAtMost(fullWidth) else fullWidth)
+    var width by remember(placement.width, fullWidth) {
+        mutableFloatStateOf(if (placement.width > 0f) placement.width.coerceAtMost(fullWidth) else fullWidth)
     }
-    var height by remember(settings.widgetHeight) {
-        mutableFloatStateOf(info?.let { widgetHeightDp(settings, it, density) } ?: settings.widgetHeight.coerceAtLeast(120f))
+    var height by remember(placement.height) {
+        mutableFloatStateOf(info?.let { widgetHeightDp(placement, it, density) } ?: placement.height.coerceAtLeast(120f))
     }
-    var shift by remember(settings.widgetOffsetY) { mutableFloatStateOf(settings.widgetOffsetY) }
+    var shift by remember(placement.y) { mutableFloatStateOf(placement.y) }
     val subtle = Color.White.copy(alpha = 0.6f)
     @Composable
     fun Header(title: String, value: String) {
@@ -641,7 +686,7 @@ fun WidgetSizeControls(
     Slider(
         value = width,
         onValueChange = { width = it },
-        onValueChangeFinished = { val w = width; onUpdate { it.copy(widgetWidth = if (w >= fullWidth - 0.5f) 0f else w) } },
+        onValueChangeFinished = { val w = width; onPlace { it.copy(width = if (w >= fullWidth - 0.5f) 0f else w) } },
         valueRange = minOf(MIN_WIDGET_WIDTH, fullWidth)..fullWidth,
         modifier = Modifier.padding(horizontal = 20.dp),
     )
@@ -649,7 +694,7 @@ fun WidgetSizeControls(
     Slider(
         value = height,
         onValueChange = { height = it },
-        onValueChangeFinished = { val h = height; onUpdate { it.copy(widgetHeight = h) } },
+        onValueChangeFinished = { val h = height; onPlace { it.copy(height = h) } },
         valueRange = MIN_WIDGET_HEIGHT..MAX_WIDGET_HEIGHT,
         modifier = Modifier.padding(horizontal = 20.dp),
     )
@@ -661,16 +706,16 @@ fun WidgetSizeControls(
     Slider(
         value = shift,
         onValueChange = { shift = it },
-        onValueChangeFinished = { val y = shift; onUpdate { it.copy(widgetOffsetY = y) } },
+        onValueChangeFinished = { val y = shift; onPlace { it.copy(y = y) } },
         valueRange = -400f..400f,
         modifier = Modifier.padding(horizontal = 20.dp),
     )
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ClockAlign.entries.forEach { a ->
             FilterChip(
-                selected = settings.widgetAlign == a,
+                selected = placement.align == a,
                 // Picking a side starts it flush there: an old left/right nudge would fight it.
-                onClick = { onUpdate { it.copy(widgetAlign = a, widgetOffsetX = 0f) } },
+                onClick = { onPlace { it.copy(align = a, x = 0f) } },
                 label = { Text(when (a) { ClockAlign.START -> "Left"; ClockAlign.CENTER -> "Center"; ClockAlign.END -> "Right" }) },
                 colors = FilterChipDefaults.filterChipColors(labelColor = Color.White.copy(alpha = 0.85f)),
             )
@@ -682,7 +727,7 @@ fun WidgetSizeControls(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeMenuSheet(
-    hasWidget: Boolean,
+    canAddWidget: Boolean,
     focusActive: Boolean,
     onFocus: () -> Unit,
     onArrange: () -> Unit,
@@ -697,7 +742,7 @@ fun HomeMenuSheet(
         containerColor = SheetColor,
     ) {
         Column(Modifier.padding(bottom = 16.dp)) {
-            SheetRow(if (hasWidget) "Change widget" else "Add a widget", Icons.Default.Add, onAddWidget)
+            if (canAddWidget) SheetRow("Add a widget", Icons.Default.Add, onAddWidget)
             SheetRow("Arrange home", Icons.Default.Menu, onArrange)
             SheetRow(if (focusActive) "Focus mode: on" else "Focus mode", Icons.Default.Lock, onFocus)
             SheetRow("Wallpaper", Icons.Default.Star, onWallpaper)

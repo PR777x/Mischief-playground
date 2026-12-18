@@ -26,26 +26,28 @@ class WidgetFrameTest {
     }
 
     @Test fun fullWidthIsSavedAsFollowTheScreen() {
-        val s = LauncherSettings().withWidgetFrame(WidgetFrame(full, 180f, 0f, -40f), full)
-        assertEquals(0f, s.widgetWidth, 0f)
-        assertEquals(180f, s.widgetHeight, 0f)
-        assertEquals(-40f, s.widgetOffsetY, 0f)
-        val narrow = LauncherSettings().withWidgetFrame(WidgetFrame(240f, 180f, 12f, 0f), full)
-        assertEquals(240f, narrow.widgetWidth, 0f)
-        assertEquals(LauncherSettings().widgetAlign, narrow.resetWidgetFrame().widgetAlign)
-        assertEquals(0f, narrow.resetWidgetFrame().widgetWidth, 0f)
+        val p = WidgetPlacement().withFrame(WidgetFrame(full, 180f, 0f, -40f), full)
+        assertEquals(0f, p.width, 0f)
+        assertEquals(180f, p.height, 0f)
+        assertEquals(-40f, p.y, 0f)
+        val narrow = WidgetPlacement().withFrame(WidgetFrame(240f, 180f, 12f, 0f), full)
+        assertEquals(240f, narrow.width, 0f)
+        assertEquals(false, narrow.isDefault)
     }
 
-    @Test fun framesSurviveSaving() {
+    @Test fun placementsSurviveSaving() {
+        val p = WidgetPlacement(width = 260f, height = 140f, align = ClockAlign.END, x = -20f, y = 64f)
+        assertEquals(p, WidgetPlacement.decode(p.encode()))
+        // Nothing saved, or something garbled: the widget's own size, centered.
+        assertEquals(WidgetPlacement(), WidgetPlacement.decode(null))
+        assertEquals(WidgetPlacement(), WidgetPlacement.decode("1;2;3"))
+        assertEquals(ClockAlign.CENTER, WidgetPlacement.decode("100;100;SIDEWAYS;0;0").align)
+    }
+
+    @Test fun theOldSingleWidgetFrameCarriesOver() {
         val s = LauncherSettings(widgetWidth = 260f, widgetHeight = 140f, widgetAlign = ClockAlign.END, widgetOffsetX = -20f, widgetOffsetY = 64f)
         val back = LauncherPrefs.decodeSettings(JSONObject(LauncherPrefs.encodeSettings(s).toString()))
-        assertEquals(s.widgetWidth, back.widgetWidth, 0f)
-        assertEquals(s.widgetAlign, back.widgetAlign)
-        assertEquals(s.widgetOffsetX, back.widgetOffsetX, 0f)
-        assertEquals(s.widgetOffsetY, back.widgetOffsetY, 0f)
-        // Older saves have none of these: the widget stays as it was.
-        val old = LauncherPrefs.decodeSettings(JSONObject("{}"))
-        assertEquals(0f, old.widgetWidth, 0f)
-        assertEquals(ClockAlign.CENTER, old.widgetAlign)
+        assertEquals(WidgetPlacement(260f, 140f, ClockAlign.END, -20f, 64f), back.legacyWidgetPlacement())
+        assertEquals(true, LauncherPrefs.decodeSettings(JSONObject("{}")).legacyWidgetPlacement().isDefault)
     }
 }

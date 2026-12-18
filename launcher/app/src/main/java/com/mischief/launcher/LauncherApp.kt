@@ -3,7 +3,9 @@ package com.mischief.launcher
 import android.app.Application
 import android.content.Context
 import com.mischief.launcher.data.AppRepository
+import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.CrashLog
+import com.mischief.launcher.data.legacyWidgetPlacement
 import com.mischief.launcher.data.IconLoader
 import com.mischief.launcher.data.LauncherPrefs
 import com.mischief.launcher.data.UsageRepository
@@ -47,6 +49,10 @@ class LauncherApp : Application() {
         updater = Updater(this)
         weather = WeatherRepository(this)
         widgets = WidgetSlot(this)
+        // The single widget's frame used to live in settings: give it to that widget.
+        if (widgets.adoptLegacyPlacement(prefs.state.value.settings.legacyWidgetPlacement())) {
+            prefs.updateSettings { it.copy(widgetWidth = 0f, widgetHeight = 0f, widgetAlign = ClockAlign.CENTER, widgetOffsetX = 0f, widgetOffsetY = 0f) }
+        }
         // An installed or updated app may have a new icon: drop cached ones.
         scope.launch { repository.apps.drop(1).collect { icons.clear() } }
         // Follow the icon pack picked in settings.

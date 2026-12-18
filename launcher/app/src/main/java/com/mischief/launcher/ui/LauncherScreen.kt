@@ -1,5 +1,6 @@
 package com.mischief.launcher.ui
 
+import android.appwidget.AppWidgetManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -25,7 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mischief.launcher.data.GestureAction
 import com.mischief.launcher.data.LauncherSettings
-import com.mischief.launcher.data.withWidgetFrame
+import com.mischief.launcher.data.WidgetSlot
 import com.mischief.launcher.data.FOCUS_FOREVER
 import com.mischief.launcher.data.FOLDER_PREFIX
 import com.mischief.launcher.data.Folder
@@ -176,14 +177,15 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     var dialog by remember { mutableStateOf<DialogState?>(null) }
     var showHomeMenu by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
-    var showWidgetMenu by remember { mutableStateOf(false) }
-    /** "Move & resize": the widget shows handles until Done or Back. */
-    var editingWidget by remember { mutableStateOf(false) }
+    /** The widget whose long-press menu is open. */
+    var widgetMenuFor by remember { mutableStateOf<Int?>(null) }
+    /** "Move & resize": that widget shows handles until Done or Back. */
+    var editingWidget by remember { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
     var showFocusSheet by remember { mutableStateOf(false) }
     var showFocusApps by remember { mutableStateOf(false) }
     var showArrange by remember { mutableStateOf(false) }
     var showWallpapers by remember { mutableStateOf(false) }
-    val widgetId by launcher.widgets.widgetId.collectAsState()
+    val widgetIds by launcher.widgets.ids.collectAsState()
     val addWidget = rememberWidgetAdder()
 
     fun closeOverlays() {
@@ -193,7 +195,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         showRecent = false
         showUnused = false
         showHomeMenu = false
-        showWidgetMenu = false
+        widgetMenuFor = null
         showWidgetPicker = false
         showFocusSheet = false
         showFocusApps = false
@@ -228,8 +230,8 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         launcher.weather.refresh(settings)
     }
     LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 1) usageRepo.refresh() }
-    LaunchedEffect(pagerState.currentPage, widgetId) {
-        if (pagerState.currentPage != 0 || launcher.widgets.info(widgetId) == null) editingWidget = false
+    LaunchedEffect(pagerState.currentPage, widgetIds) {
+        if (pagerState.currentPage != 0 || editingWidget !in widgetIds) editingWidget = AppWidgetManager.INVALID_APPWIDGET_ID
     }
     /** Does what the user picked for a home gesture. */
     fun runGesture(action: GestureAction, appKey: String) {
@@ -255,7 +257,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
     }
 
     BackHandler {
-        if (editingWidget) editingWidget = false else if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
+        if (editingWidget != AppWidgetManager.INVALID_APPWIDGET_ID) editingWidget = AppWidgetManager.INVALID_APPWIDGET_ID else if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) }
     }
 
     val openApp: (AppEntry) -> Unit = {
@@ -325,10 +327,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
                     onSwipeDown = { runGesture(settings.gestureSwipeDown, settings.gestureSwipeDownApp) },
                     onSwipeUp = { scope.launch { pagerState.animateScrollToPage(1) } },
                     onLongPressEmpty = { showHomeMenu = true },
-                    onWidgetLongPress = { showWidgetMenu = true },
+                    onWidgetLongPress = { widgetMenuFor = it },
                     widgetEditing = editingWidget,
-                    onWidgetEdited = { frame, full -> prefs.updateSettings { it.withWidgetFrame(frame, full) } },
-                    onWidgetEditDone = { editingWidget = false },
+                    onWidgetEdited = { id, frame, full -> launcher.widgets.place(id) { it.withFrame(frame, full) } },
+                    onWidgetEditDone = { editingWidget = AppWidgetManager.INVALID_APPWIDGET_ID },
                     onDoubleTapEmpty = if (settings.gestureDoubleTap != GestureAction.NONE) ({
                         runGesture(settings.gestureDoubleTap, settings.gestureDoubleTapApp)
                     }) else null,
@@ -455,7 +457,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
 
     if (showHomeMenu) {
         HomeMenuSheet(
-            hasWidget = launcher.widgets.info(widgetId) != null,
+            canAddWidget = widgetIds.size < WidgetSlot.MAX_WIDGETS,
             focusActive = focusActive,
             onFocus = {
                 showHomeMenu = false
@@ -472,6 +474,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
             onDismiss = { showHomeMenu = false },
             onAddWidget = {
                 showHomeMenu = false
+                launcher.widgets.replaceNext(AppWidgetManager.INVALID_APPWIDGET_ID)
                 showWidgetPicker = true
             },
             onSettings = {
@@ -483,7 +486,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
 
     if (showWidgetPicker) {
         WidgetPickerSheet(
-            onDismiss = { showWidgetPicker = false },
+            onDismiss = {
+                showWidgetPicker = false
+                launcher.widgets.replaceNext(AppWidgetManager.INVALID_APPWIDGET_ID)
+            },
             onPick = {
                 showWidgetPicker = false
                 addWidget(it)
@@ -491,22 +497,22 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         )
     }
 
-    if (showWidgetMenu) {
+    widgetMenuFor?.let { id ->
         WidgetMenuSheet(
-            settings = settings,
-            onDismiss = { showWidgetMenu = false },
-            onUpdate = { prefs.updateSettings(it) },
+            id = id,
+            onDismiss = { widgetMenuFor = null },
             onMoveResize = {
-                showWidgetMenu = false
-                editingWidget = true
+                widgetMenuFor = null
+                editingWidget = id
             },
             onChange = {
-                showWidgetMenu = false
+                widgetMenuFor = null
+                launcher.widgets.replaceNext(id)
                 showWidgetPicker = true
             },
             onRemove = {
-                showWidgetMenu = false
-                launcher.widgets.remove()
+                widgetMenuFor = null
+                launcher.widgets.remove(id)
             },
         )
     }
