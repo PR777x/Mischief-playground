@@ -53,7 +53,7 @@ object NotificationCenter {
     }
 
     /** Android 14+ only lets a notification open an activity if the sender opts in. */
-    private fun sendOptions(): Bundle? =
+    internal fun sendOptions(): Bundle? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ActivityOptions.makeBasic()
                 .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)

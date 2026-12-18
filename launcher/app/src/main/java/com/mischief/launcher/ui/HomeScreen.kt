@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.mischief.launcher.notifications.NowPlaying
 import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFormat
 import com.mischief.launcher.data.ClockPlacement
@@ -122,6 +123,7 @@ fun HomeScreen(
     preview: Boolean = false,
 ) {
     val density = LocalDensity.current
+    val nowPlaying by NowPlaying.track.collectAsState()
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
     val currentSwipeUp by rememberUpdatedState(onSwipeUp)
     val currentLongPress by rememberUpdatedState(onLongPressEmpty)
@@ -169,6 +171,14 @@ fun HomeScreen(
                                 settings = settings,
                                 onClick = { onPeekClick(peek) },
                                 modifier = Modifier.padding(horizontal = if (fill) 24.dp else 0.dp, vertical = 10.dp),
+                            )
+                        }
+                        val playing = nowPlaying
+                        if (playing != null && settings.showNowPlaying && !preview) {
+                            NowPlayingCard(
+                                playing,
+                                MaterialTheme.colorScheme.primary,
+                                Modifier.padding(horizontal = if (fill) 24.dp else 0.dp, vertical = 8.dp),
                             )
                         }
                         if (focusStatus != null) {

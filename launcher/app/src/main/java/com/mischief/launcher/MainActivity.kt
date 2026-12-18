@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.mischief.launcher.ui.LauncherScreen
 import androidx.lifecycle.lifecycleScope
+import com.mischief.launcher.notifications.NowPlaying
 import com.mischief.launcher.data.WallpaperRotator
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         launcherApp.widgets.dropIfGone()
         launcherApp.widgets.startListening()
+        NowPlaying.start(this)
         // Back on home: change the wallpaper if the alarm was slept through.
         lifecycleScope.launch { WallpaperRotator.rotateIfDue(applicationContext) }
     }
@@ -48,6 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         launcherApp.widgets.stopListening()
+        NowPlaying.stop()
     }
 
     @Deprecated("Widget setup screens report back through the old activity-result API.")

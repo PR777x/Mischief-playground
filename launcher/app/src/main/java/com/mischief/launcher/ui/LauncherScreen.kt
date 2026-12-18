@@ -164,6 +164,10 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         if (apps.isNotEmpty() && !state.seeded) prefs.seedHome(LauncherActions.defaultHomeKeys(context, apps))
     }
 
+    if (!state.onboarded) {
+        OnboardingScreen(state.settings, onDone = { prefs.update { it.copy(onboarded = true) } })
+    }
+
     var appSheet by remember { mutableStateOf<AppSheetTarget?>(null) }
     var folderSheetId by remember { mutableStateOf<String?>(null) }
     var folderMenuId by remember { mutableStateOf<String?>(null) }

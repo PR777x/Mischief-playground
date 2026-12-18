@@ -854,6 +854,20 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
+                SwitchRow(
+                    "Now playing",
+                    when {
+                        !s.showNowPlaying -> "The song or podcast that's playing, with controls, under the clock"
+                        notificationAccess -> "Shows under the clock while something plays. Tap it to open the player."
+                        else -> "Needs notification access. Tap to turn it on."
+                    },
+                    s.showNowPlaying,
+                ) { v ->
+                    update { it.copy(showNowPlaying = v) }
+                    if (v && !notificationAccess) LauncherActions.openNotificationAccessSettings(context)
+                }
+            }
+            item {
                 SwitchRow("Next event", "What's next on your calendar today, under the clock", s.showNextEvent) { v ->
                     update { it.copy(showNextEvent = v) }
                     if (v && !Agenda.hasPermission(context)) askCalendar.launch(Manifest.permission.READ_CALENDAR)
@@ -1058,6 +1072,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "Switch home app",
                     if (isDefault) "Go back to your previous launcher or your phone's own" else "Pick which launcher your home button opens",
                 ) { LauncherActions.openHomeSettings(context) }
+            }
+            item {
+                ClickRow("Run first-time setup again", "Pick a look, turn on access, set as home") {
+                    prefs.update { it.copy(onboarded = false) }
+                    onBack()
+                }
             }
 
             // ---- Crash report
@@ -2412,6 +2432,7 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Placement", SettingsPage.CLOCK, "clock position top middle bottom arc"),
     SettingEntry("Clock font", SettingsPage.CLOCK, ""),
     SettingEntry("Clock size", SettingsPage.CLOCK, ""),
+    SettingEntry("Now playing", SettingsPage.CLOCK, "music media player song podcast controls"),
     SettingEntry("Clock alignment", SettingsPage.CLOCK, ""),
     SettingEntry("Stacked", SettingsPage.CLOCK, ""),
     SettingEntry("Time format", SettingsPage.CLOCK, ""),
@@ -2450,6 +2471,7 @@ private val SettingIndex: List<SettingEntry> = listOf(
     SettingEntry("Hidden apps", SettingsPage.NOTIFICATIONS, ""),
     SettingEntry("Home app", SettingsPage.SYSTEM, ""),
     SettingEntry("Switch home app", SettingsPage.SYSTEM, ""),
+    SettingEntry("Run first-time setup again", SettingsPage.SYSTEM, "onboarding welcome"),
     SettingEntry("Backup", SettingsPage.SYSTEM, ""),
     SettingEntry("Save a backup", SettingsPage.SYSTEM, ""),
     SettingEntry("Restore a backup", SettingsPage.SYSTEM, ""),
