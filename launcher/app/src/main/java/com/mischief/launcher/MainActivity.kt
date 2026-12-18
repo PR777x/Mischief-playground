@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val state by launcherApp.prefs.state.collectAsState()
-            val rotate = state.settings.rotateHome || resources.configuration.smallestScreenWidthDp >= 600
+            val rotate = state.settings.turnWithPhone || resources.configuration.smallestScreenWidthDp >= 600
             SideEffect {
                 // USER follows the phone's own rotation lock.
                 val wanted = if (rotate) ActivityInfo.SCREEN_ORIENTATION_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT

@@ -1139,8 +1139,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SwitchRow(
                     "Rotate with the phone",
                     if (tablet) "Always on for tablets. Follows your phone's rotation lock" else "Turn sideways into a two-sided landscape layout. Follows your phone's rotation lock",
-                    s.rotateHome || tablet,
-                ) { v -> if (!tablet) update { it.copy(rotateHome = v) } }
+                    s.turnWithPhone || tablet,
+                ) { v -> if (!tablet) update { it.copy(turnWithPhone = v) } }
             }
 
             // ---- Home app
