@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: only the setup is backed up. Widget ids, the wallpaper copy, crash
+     reports and caches belong to this phone. -->
+<full-backup-content>
+    <include domain="sharedpref" path="launcher.xml" />
+</full-backup-content>

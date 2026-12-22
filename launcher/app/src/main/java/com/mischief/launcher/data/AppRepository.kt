@@ -18,7 +18,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -40,10 +44,21 @@ class AppRepository(private val context: Context) {
     /** Every launchable app, unsorted. Hidden apps and renames are applied by the UI. */
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
+    private val _changed = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /** A package that was just installed, updated or removed, once [apps] is up to date. */
+    val changed: SharedFlow<String> = _changed.asSharedFlow()
+    private val changedPackages = ConcurrentLinkedQueue<String>()
+
+    private fun refresh(packageName: String) {
+        changedPackages += packageName
+        refresh()
+    }
+
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = refresh()
-        override fun onPackageAdded(packageName: String, user: UserHandle) = refresh()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = refresh()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = refresh(packageName)
+        override fun onPackageAdded(packageName: String, user: UserHandle) = refresh(packageName)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = refresh(packageName)
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
     }
@@ -68,6 +83,7 @@ class AppRepository(private val context: Context) {
         scope.launch {
             for (request in refreshRequests) {
                 _apps.value = load()
+                while (true) _changed.emit(changedPackages.poll() ?: break)
             }
         }
         refresh()
@@ -79,6 +95,10 @@ class AppRepository(private val context: Context) {
 
     /** The system's record for an app, used to load its icon. */
     fun activityInfo(key: String): LauncherActivityInfo? = activityInfos[key]
+
+    /** Whether "pkg/cls" is itself one of the launchable apps in profile [serial]. */
+    fun isLaunchable(component: String, serial: Long): Boolean =
+        activityInfos.containsKey(AppInfo.keyOf(component.substringBefore('/'), component.substringAfter('/'), serial))
 
     private fun load(): List<AppInfo> {
         val me = Process.myUserHandle()

@@ -76,9 +76,9 @@ class IconPack private constructor(private val res: Resources, private val pkg: 
     /** How many apps the pack has an icon for. */
     val size get() = map.size
 
-    /** Package → a drawable, for apps whose launch activity the pack names differently. */
+    /** Package → an entry, for apps whose launch activity the pack names differently. */
     private val byPackage: Map<String, String> = HashMap<String, String>().also { m ->
-        map.forEach { (key, drawable) -> m.putIfAbsent(key.substringBefore('/'), drawable) }
+        map.keys.forEach { key -> m.putIfAbsent(key.substringBefore('/'), key) }
     }
     private val ids = HashMap<String, Int>()
 
@@ -87,8 +87,11 @@ class IconPack private constructor(private val res: Resources, private val pkg: 
         res.getIdentifier(name, "drawable", pkg).takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", pkg)
     }
 
-    fun drawableFor(packageName: String, className: String, densityDpi: Int): Drawable? {
-        val name = map["$packageName/$className"] ?: byPackage[packageName] ?: return null
+    /** [isOtherApp] says an entry belongs to another app of the same package, whose icon this one mustn't take. */
+    fun drawableFor(packageName: String, className: String, densityDpi: Int, isOtherApp: (String) -> Boolean): Drawable? {
+        val name = map["$packageName/$className"]
+            ?: byPackage[packageName]?.takeUnless(isOtherApp)?.let(map::get)
+            ?: return null
         val id = idOf(name)
         if (id == 0) return null
         return runCatching { res.getDrawableForDensity(id, densityDpi, null) }.getOrNull()

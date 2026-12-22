@@ -36,9 +36,9 @@ Kotlin + Jetpack Compose, no third-party libraries. Android 8.0+ (API 26).
 |---|---|---|---|---|---|
 | ![](docs/wp-arc-orbit.png) | ![](docs/wp-arc-eclipse.png) | ![](docs/wp-row-horizon.png) | ![](docs/wp-row-dunes.png) | ![](docs/wp-column-pillar.png) | ![](docs/wp-column-grid.png) |
 
-| Wallpaper sheet | Theme settings | Sizes that fit | Row that fits |
-|---|---|---|---|
-| ![](docs/wallpaper-sheet.png) | ![](docs/settings-theme.png) | ![](docs/settings-icons.png) | ![](docs/row-fit.png) |
+| Wallpaper sheet | Theme settings | Sizes that fit | Row in two sections | Picking sections |
+|---|---|---|---|---|
+| ![](docs/wallpaper-sheet.png) | ![](docs/settings-theme.png) | ![](docs/settings-icons.png) | ![](docs/row-sections.png) | ![](docs/settings-sections.png) |
 
 | Settings menu | Focus schedule |
 |---|---|
@@ -57,11 +57,14 @@ real apps' icons.*
   - **Column**: a slim vertical line of icons along the left, center or right, at the
     top, middle or bottom.
   - **Row**: a single line of icons across the top, middle or bottom, aligned left,
-    center or right.
+    center or right. Tap more than one spot in the position picker to use several at once,
+    say the whole bottom plus one app in the very middle. Spots side by side join into one
+    row, and **Apps in each section** sets how many go where. The clock and widgets move to
+    the clear space between.
 - Columns and rows only take the room their icons need, so the rest of the wallpaper stays
   clear. Icons keep the size you pick: when more apps than fit, the row or column scrolls
-  in a window that only ever shows whole icons (nothing cut off at the edge), and the
-  search button stays put at the end. While scrolling, the number of slots on show is
+  and comes to rest on whole icons. A row scrolls edge to edge, and icons fade out as they
+  leave, so none is cut off. The search button stays put at the end. While scrolling, the number of slots on show is
   always odd (5, 7, 9…, with the search button counted as one) so one icon sits dead
   center. Spacing between icons is snug, so more fit at each size. Prefer everything on
   screen? Turn on **Shrink to fit**. The icon size slider has marks showing how many
@@ -291,7 +294,7 @@ one, and a greyscale version of its normal icon where it doesn't.
 Every push that changes `launcher/` builds an APK on GitHub Actions.
 
 1. On GitHub, open the repo's **Actions** tab, then the latest **launcher** run.
-2. Under **Artifacts**, download `mischief-launcher-debug-apk` and unzip it.
+2. Under **Artifacts**, download `mischief-launcher-apk` and unzip it.
 3. Copy the `.apk` to your phone and open it. Allow "install unknown apps" when asked.
 4. Open **Mischief Launcher** from your current app drawer, tap **Set as default**.
    Or **Try it first** to look around without switching.
@@ -312,7 +315,7 @@ Android SDK installed:
 
 ```sh
 cd launcher
-./gradlew assembleDebug        # APK in app/build/outputs/apk/debug/
+./gradlew assembleRelease      # APK in app/build/outputs/apk/release/
 ./gradlew installDebug         # straight onto a phone connected over USB
 ./gradlew testDebugUnitTest    # unit tests
 ```
@@ -381,6 +384,8 @@ app/src/main/java/com/mischief/launcher/
     AppRepository.kt           list of installed apps, kept up to date
     IconLoader.kt              icon loading, themed monochrome icons, icon packs, cache
     IconPacks.kt               finding icon packs and reading their appfilter.xml
+    HomeSections.kt            the spots a row uses, sharing apps between them, and where
+                               the clock goes around them (unit tested)
     LookParts.kt               the parts of a look (colors, icons, clock, layout),
                                theme share codes (unit tested)
     Calculator.kt              sums typed into search (unit tested)

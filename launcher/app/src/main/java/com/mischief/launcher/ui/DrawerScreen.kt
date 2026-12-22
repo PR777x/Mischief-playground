@@ -8,6 +8,7 @@ import com.mischief.launcher.data.ContactHit
 import com.mischief.launcher.data.Calculator
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Call
@@ -27,7 +28,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -322,6 +325,8 @@ fun DrawerScreen(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            // Sideways, the camera cutout and a side navigation bar would cover the letters.
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
     ) {
         if (query.isBlank()) {
@@ -482,6 +487,7 @@ private fun DrawerViewToggle(view: DrawerView, onChange: (DrawerView) -> Unit) {
                 modifier = Modifier
                     .background(if (selected) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
                     .clickable { onChange(option) }
+                    .semantics { this.selected = selected }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }

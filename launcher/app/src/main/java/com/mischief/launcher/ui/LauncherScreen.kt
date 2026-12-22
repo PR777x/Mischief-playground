@@ -201,6 +201,7 @@ fun LauncherScreen(homePresses: Flow<Unit>) {
         showFocusSheet = false
         showFocusApps = false
         showArrange = false
+        showWallpapers = false
         dialog = null
     }
 

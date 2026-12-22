@@ -40,7 +40,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import com.mischief.launcher.data.HomeLayout
+import com.mischief.launcher.data.RowPlanner
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +78,12 @@ fun ArrangeHomeSheet(
     val rowPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
     val haptics = LocalHapticFeedback.current
     val save by rememberUpdatedState(onReorder)
+    // A row in several sections: say which one each spot in the list lands in.
+    val screen = LocalConfiguration.current.screenWidthDp.toFloat()
+    val sections = remember(settings, items.size, screen) {
+        if (settings.homeLayout != HomeLayout.ROW) emptyList()
+        else RowPlanner.plan(settings, items.size, screen).sections.takeIf { it.size > 1 }.orEmpty()
+    }
 
     fun start(key: String) {
         dragged = key
@@ -110,6 +120,7 @@ fun ArrangeHomeSheet(
         Text("Arrange home", style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.padding(horizontal = 24.dp))
         Text(
             if (items.isEmpty()) "Nothing on your home screen yet. Long-press any app in the drawer and pick \u201cAdd to home\u201d."
+            else if (sections.isNotEmpty()) "Drag to reorder, or to move an app to another section."
             else "Drag to reorder. The first one sits nearest your thumb.",
             color = Color.White.copy(alpha = 0.6f),
             fontSize = 14.sp,
@@ -147,16 +158,21 @@ fun ArrangeHomeSheet(
                             is HomeEntry.FolderEntry -> FolderIcon(entry, settings, 34.dp, showDot = false)
                         }
                         Spacer(Modifier.width(16.dp))
-                        Text(
-                            when (entry) {
-                                is HomeEntry.App -> entry.entry.label
-                                is HomeEntry.FolderEntry -> entry.folder.name
-                            },
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                when (entry) {
+                                    is HomeEntry.App -> entry.entry.label
+                                    is HomeEntry.FolderEntry -> entry.folder.name
+                                },
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            sections.firstOrNull { index in it.start until it.start + it.count }?.let {
+                                Text(it.section.label, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
                         IconButton(onClick = { onRemove(entry) }) {
                             Icon(Icons.Default.Close, contentDescription = "Remove from home", tint = Color.White.copy(alpha = 0.5f))
                         }

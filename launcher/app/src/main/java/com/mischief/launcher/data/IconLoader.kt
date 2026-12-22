@@ -14,6 +14,7 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -45,6 +46,16 @@ class IconLoader(private val context: Context, private val repository: AppReposi
 
     fun clear() = cache.evictAll()
 
+    /** [changed] was installed, updated or removed: redraw icons, and re-read the pack if that's what it was. */
+    suspend fun packageChanged(changed: String, wantedPack: String) {
+        if (wantedPack.isNotBlank() && changed == wantedPack) {
+            usePack(wantedPack, force = true)
+        } else {
+            cache.evictAll()
+            _packVersion.update { it + 1 }
+        }
+    }
+
     /** The icon pack in use ("" for the apps' own icons). */
     @Volatile var packName: String = ""
         private set
@@ -63,7 +74,7 @@ class IconLoader(private val context: Context, private val repository: AppReposi
             else -> loaded.size
         }
         cache.evictAll()
-        _packVersion.value++
+        _packVersion.update { it + 1 }
     }
 
     private val _packIcons = MutableStateFlow(PACK_NONE)
@@ -78,7 +89,7 @@ class IconLoader(private val context: Context, private val repository: AppReposi
 
     private fun render(info: LauncherActivityInfo, app: AppInfo, style: IconStyle): LoadedIcon? {
         val dpi = context.resources.displayMetrics.densityDpi
-        pack?.drawableFor(app.packageName, app.className, dpi)?.let { themed ->
+        pack?.drawableFor(app.packageName, app.className, dpi) { repository.isLaunchable(it, app.userSerial) }?.let { themed ->
             val drawable = if (app.isWorkProfile) context.packageManager.getUserBadgedIcon(themed, app.user) else themed
             return LoadedIcon(drawable.toBitmap(sizePx, sizePx).asImageBitmap(), isMonochrome = false)
         }

@@ -182,7 +182,7 @@ val FullLooks: List<ThemePreset> = listOf(
             iconSize = iconSizeFor(w, 0.097f), shrinkToFit = false,
             clockFont = ClockFont.SYSTEM_LIGHT, clockSize = clockSizeFor(w, 0.19f), clockAlign = ClockAlign.START,
             clockStacked = false, clockPlacement = ClockPlacement.AUTO,
-            homeLayout = HomeLayout.COLUMN, appsH = HAnchor.RIGHT, appsV = VAnchor.CENTER, showSearchButton = false,
+            homeLayout = HomeLayout.COLUMN, appsH = HAnchor.RIGHT, appsV = VAnchor.CENTER, appsCells = emptySet(), sectionApps = emptyMap(), showSearchButton = false,
         )
     },
     ThemePreset("Bold", WallpaperStyle.HORIZON, full = true) { it, w ->
@@ -192,7 +192,7 @@ val FullLooks: List<ThemePreset> = listOf(
             iconSize = iconSizeFor(w, 0.146f), shrinkToFit = false,
             clockFont = ClockFont.ANTON, clockSize = clockSizeFor(w, 0.37f), clockAlign = ClockAlign.START,
             clockStacked = true, clockPlacement = ClockPlacement.TOP,
-            homeLayout = HomeLayout.ROW, appsH = HAnchor.CENTER, appsV = VAnchor.BOTTOM, showSearchButton = true,
+            homeLayout = HomeLayout.ROW, appsH = HAnchor.CENTER, appsV = VAnchor.BOTTOM, appsCells = emptySet(), sectionApps = emptyMap(), showSearchButton = true,
         )
     },
     ThemePreset("Thumb", WallpaperStyle.ORBIT, full = true) { it, w ->
@@ -202,7 +202,7 @@ val FullLooks: List<ThemePreset> = listOf(
             iconSize = iconSizeFor(w, 0.117f),
             clockFont = ClockFont.BEBAS, clockSize = clockSizeFor(w, 0.25f), clockAlign = ClockAlign.START,
             clockStacked = false, clockPlacement = ClockPlacement.IN_ARC,
-            homeLayout = HomeLayout.ARC, appsH = HAnchor.RIGHT, appsV = VAnchor.BOTTOM, arcSize = 0.82f, showSearchButton = true,
+            homeLayout = HomeLayout.ARC, appsH = HAnchor.RIGHT, appsV = VAnchor.BOTTOM, appsCells = emptySet(), sectionApps = emptyMap(), arcSize = 0.82f, showSearchButton = true,
         )
     },
     ThemePreset("Zen", WallpaperStyle.RAIN, full = true) { it, w ->
@@ -212,7 +212,7 @@ val FullLooks: List<ThemePreset> = listOf(
             iconSize = iconSizeFor(w, 0.107f), shrinkToFit = false,
             clockFont = ClockFont.SYSTEM_LIGHT, clockSize = clockSizeFor(w, 0.23f), clockAlign = ClockAlign.CENTER,
             clockStacked = false, clockPlacement = ClockPlacement.TOP,
-            homeLayout = HomeLayout.COLUMN, appsH = HAnchor.LEFT, appsV = VAnchor.BOTTOM, showSearchButton = false,
+            homeLayout = HomeLayout.COLUMN, appsH = HAnchor.LEFT, appsV = VAnchor.BOTTOM, appsCells = emptySet(), sectionApps = emptyMap(), showSearchButton = false,
         )
     },
     ThemePreset("Neon", WallpaperStyle.NEBULA, full = true) { it, w ->
@@ -222,7 +222,7 @@ val FullLooks: List<ThemePreset> = listOf(
             iconSize = iconSizeFor(w, 0.117f),
             clockFont = ClockFont.MONOTON, clockSize = clockSizeFor(w, 0.27f), clockAlign = ClockAlign.START,
             clockStacked = false, clockPlacement = ClockPlacement.AUTO,
-            homeLayout = HomeLayout.ARC, appsH = HAnchor.LEFT, appsV = VAnchor.BOTTOM, arcSize = 0.82f, showSearchButton = true,
+            homeLayout = HomeLayout.ARC, appsH = HAnchor.LEFT, appsV = VAnchor.BOTTOM, appsCells = emptySet(), sectionApps = emptyMap(), arcSize = 0.82f, showSearchButton = true,
         )
     },
 )

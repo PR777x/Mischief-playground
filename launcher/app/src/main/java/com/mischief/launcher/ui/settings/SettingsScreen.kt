@@ -161,6 +161,13 @@ import com.mischief.launcher.data.ClockAlign
 import com.mischief.launcher.data.ClockFont
 import com.mischief.launcher.data.ClockFormat
 import com.mischief.launcher.data.HAnchor
+import androidx.compose.ui.semantics.selected
+import com.mischief.launcher.data.toggleCell
+import com.mischief.launcher.data.rowSections
+import com.mischief.launcher.data.rowCells
+import com.mischief.launcher.data.cellIndex
+import com.mischief.launcher.data.RowPlanner
+import com.mischief.launcher.data.RowPlan
 import com.mischief.launcher.data.HomeLayout
 import com.mischief.launcher.data.ClockPlacement
 import com.mischief.launcher.ui.effectivePlacement
@@ -701,7 +708,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                PositionPicker(s.homeLayout, s.appsH, s.appsV) { h, v -> update { it.copy(appsH = h, appsV = v) } }
+                PositionPicker(s) { h, v ->
+                    update {
+                        if (it.homeLayout == HomeLayout.ROW) it.toggleCell(h, v)
+                        else it.copy(appsH = h, appsV = v, appsCells = emptySet(), sectionApps = emptyMap())
+                    }
+                }
+            }
+            if (s.homeLayout == HomeLayout.ROW && s.appsCells.isNotEmpty()) {
+                item {
+                    val plan = RowPlanner.plan(s, homeEntries.size, screenDp)
+                    if (plan.sections.size > 1) {
+                        SectionAppsRow(plan, s.sectionApps, homeEntries.size) { id, n ->
+                            update { it.copy(sectionApps = if (n == null) it.sectionApps - id else it.sectionApps + (id to n)) }
+                        }
+                    }
+                }
             }
             if (s.homeLayout == HomeLayout.ARC) {
                 item { SliderRow("Arc size", s.arcSize, 0.55f..0.95f, { "${(it * 100).toInt()}%" }) { v -> update { it.copy(arcSize = v) } } }
@@ -1266,10 +1288,11 @@ fun SettingsScreen(onBack: () -> Unit) {
     if (pastingCode) {
         ThemeCodeDialog(
             onDismiss = { pastingCode = false },
-            onPutOn = { name, look -> pastingCode = false; putOn(name, look, "", null) },
+            // Icon packs aren't shared: someone else's look keeps yours.
+            onPutOn = { name, look -> pastingCode = false; putOn(name, look.copy(iconPack = s.iconPack), "", null) },
             onKeep = { name, look ->
                 pastingCode = false
-                prefs.addTheme(name, look)
+                prefs.addTheme(name, look.copy(iconPack = s.iconPack))
                 Toast.makeText(context, "Added \u201c$name\u201d to your themes", Toast.LENGTH_SHORT).show()
             },
         )
@@ -1403,7 +1426,8 @@ private fun ColorRow(colors: List<Int>, selected: Int, auto: Boolean, onPick: (I
                         if (c == selected) MaterialTheme.colorScheme.primary.takeIf { it != color } ?: Color.Gray else Color.White.copy(alpha = 0.2f),
                         CircleShape,
                     )
-                    .clickable { onPick(c) },
+                    .clickable { onPick(c) }
+                    .semantics { contentDescription = colorName(color); this.selected = c == selected },
                 contentAlignment = Alignment.Center,
             ) {
                 if (c == selected) {
@@ -1720,7 +1744,7 @@ private fun AccentPicker(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AccentSwatches.forEach { c ->
-            Swatch(Brush.linearGradient(listOf(c, c)), light = c.luminance() > 0.5f, selected = !fromWallpaper && c.toArgb() == selected) { onPick(c) }
+            Swatch(Brush.linearGradient(listOf(c, c)), name = colorName(c), light = c.luminance() > 0.5f, selected = !fromWallpaper && c.toArgb() == selected) { onPick(c) }
         }
         if (wallpaperColor != null) {
             Row(
@@ -1739,15 +1763,36 @@ private fun AccentPicker(
     }
 }
 
+/** A plain name for a swatch, for TalkBack. */
+private fun colorName(c: Color): String {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    val (hue, saturation, value) = hsv
+    if (value < 0.15f) return "Black"
+    if (saturation < 0.12f) return if (value > 0.9f) "White" else "Gray"
+    val name = when (hue) {
+        in 15f..<45f -> "Orange"
+        in 45f..<70f -> "Yellow"
+        in 70f..<165f -> "Green"
+        in 165f..<195f -> "Teal"
+        in 195f..<255f -> "Blue"
+        in 255f..<290f -> "Purple"
+        in 290f..<345f -> "Pink"
+        else -> "Red"
+    }
+    return if (value < 0.6f) "Dark ${name.lowercase()}" else if (saturation < 0.45f) "Light ${name.lowercase()}" else name
+}
+
 @Composable
-private fun Swatch(brush: Brush, light: Boolean = true, selected: Boolean, onClick: () -> Unit) {
+private fun Swatch(brush: Brush, name: String, light: Boolean = true, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .size(36.dp)
             .background(brush, CircleShape)
             // A thin ring always, so black and gray swatches show on the black page.
             .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = name; this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {
@@ -2207,19 +2252,33 @@ private fun SliderRow(
     }
 }
 
-/** Where the home-screen apps go: tap a spot on a little phone. The arc only takes corners. */
+/**
+ * Where the home-screen apps go: tap a spot on a little phone. The arc only takes corners; a
+ * row can use as many spots as you like, and spots next to each other join up.
+ */
 @Composable
-private fun PositionPicker(layout: HomeLayout, h: HAnchor, v: VAnchor, onPick: (HAnchor, VAnchor) -> Unit) {
+private fun PositionPicker(settings: LauncherSettings, onPick: (HAnchor, VAnchor) -> Unit) {
+    val layout = settings.homeLayout
     val accent = MaterialTheme.colorScheme.primary
+    val row = layout == HomeLayout.ROW
+    val picked = if (row) settings.rowCells else setOf(cellIndex(settings.appsH, settings.appsV))
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.findable("Position").fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text("Position", color = Color.White, fontSize = 16.sp)
-            Text(positionLabel(h, v), color = Subtle, fontSize = 13.sp)
             Text(
-                if (layout == HomeLayout.ARC) "Tap a corner" else "Tap where your apps should sit",
+                if (picked.size == 1) positionLabel(settings.appsH, settings.appsV) else rowSections(picked).joinToString("\n") { it.label },
+                color = Subtle,
+                fontSize = 13.sp,
+            )
+            Text(
+                when (layout) {
+                    HomeLayout.ARC -> "Tap a corner"
+                    HomeLayout.COLUMN -> "Tap where your apps should sit"
+                    HomeLayout.ROW -> "Tap every spot you want apps in, and again to take one off. Spots side by side join into one row."
+                },
                 color = Subtle,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 8.dp),
@@ -2227,7 +2286,7 @@ private fun PositionPicker(layout: HomeLayout, h: HAnchor, v: VAnchor, onPick: (
         }
         Column(
             Modifier
-                .size(width = 100.dp, height = 184.dp)
+                .size(width = 132.dp, height = 216.dp)
                 .border(1.5.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
                 .padding(6.dp),
         ) {
@@ -2235,15 +2294,35 @@ private fun PositionPicker(layout: HomeLayout, h: HAnchor, v: VAnchor, onPick: (
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     HAnchor.entries.forEach { hh ->
                         val allowed = layout != HomeLayout.ARC || (hh != HAnchor.CENTER && vv != VAnchor.CENTER)
-                        val selected = hh == h && vv == v
+                        val selected = cellIndex(hh, vv) in picked
+                        // Joined spots touch, so three across reads as one row.
+                        fun joined(c: Int) = row && selected && c in 0..2 && cellIndex(HAnchor.entries[c], vv) in picked
+                        val left = if (joined(hh.ordinal - 1)) 0.dp else 10.dp
+                        val right = if (joined(hh.ordinal + 1)) 0.dp else 10.dp
                         Box(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .padding(2.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .padding(
+                                    start = if (left == 0.dp) 0.dp else 2.dp,
+                                    end = if (right == 0.dp) 0.dp else 2.dp,
+                                    top = 2.dp,
+                                    bottom = 2.dp,
+                                )
+                                .clip(RoundedCornerShape(topStart = left, bottomStart = left, topEnd = right, bottomEnd = right))
                                 .background(if (selected) accent.copy(alpha = 0.25f) else Color.Transparent)
-                                .then(if (allowed) Modifier.clickable { onPick(hh, vv) } else Modifier),
+                                .then(
+                                    if (allowed) {
+                                        Modifier
+                                            .clickable { onPick(hh, vv) }
+                                            .semantics {
+                                                contentDescription = positionLabel(hh, vv)
+                                                this.selected = selected
+                                            }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (allowed) LayoutGlyph(layout, hh, vv, if (selected) accent else Color.White.copy(alpha = 0.35f))
@@ -2252,6 +2331,45 @@ private fun PositionPicker(layout: HomeLayout, h: HAnchor, v: VAnchor, onPick: (
                 }
             }
         }
+    }
+}
+
+/** How many apps sit in each section of the row: shared out by room, or a number you set. */
+@Composable
+private fun SectionAppsRow(plan: RowPlan, chosen: Map<Int, Int>, total: Int, onChange: (Int, Int?) -> Unit) {
+    Column(Modifier.findable("Apps in each section").fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Text("Apps in each section", color = Color.White, fontSize = 16.sp)
+        Text(
+            "They fill up in the order of Arrange home, starting at the bottom." +
+                if (total < plan.sections.size) " Add more home apps to fill every section." else "",
+            color = Subtle,
+            fontSize = 13.sp,
+        )
+        plan.sections.forEach { p ->
+            val id = p.section.id
+            val fixed = chosen[id]
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.section.label, color = Color.White, fontSize = 15.sp)
+                    Text(
+                        (if (fixed == null) "Automatic" else "Set by you") + if (p.scrolls) " \u00b7 scrolls" else "",
+                        color = Subtle,
+                        fontSize = 13.sp,
+                    )
+                }
+                if (fixed != null) TextButton(onClick = { onChange(id, null) }) { Text("Auto") }
+                StepButton("\u2212", "Fewer apps, ${p.section.label}", p.count > 1) { onChange(id, p.count - 1) }
+                Text("${p.count}", color = Color.White, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(32.dp))
+                StepButton("+", "More apps, ${p.section.label}", p.count in 1..<total - plan.sections.size + 1) { onChange(id, p.count + 1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(sign: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { contentDescription = description }) {
+        Text(sign, color = Color.White.copy(alpha = if (enabled) 1f else 0.3f), fontSize = 22.sp)
     }
 }
 

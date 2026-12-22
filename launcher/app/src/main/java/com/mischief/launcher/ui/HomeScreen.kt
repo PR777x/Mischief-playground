@@ -15,7 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -70,8 +75,15 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
 import com.mischief.launcher.data.HomeLayout
 import com.mischief.launcher.data.IconFit
-import androidx.compose.ui.platform.LocalConfiguration
-import kotlin.math.min
+import com.mischief.launcher.data.RowPlan
+import com.mischief.launcher.data.RowPlanner
+import com.mischief.launcher.data.placeLines
+import com.mischief.launcher.data.rowCells
+import com.mischief.launcher.data.rowSections
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.mischief.launcher.data.LauncherSettings
 import com.mischief.launcher.data.WidgetFrame
 import com.mischief.launcher.data.VAnchor
@@ -151,7 +163,7 @@ fun HomeScreen(
         // A scroll container that never actually scrolls: it reports pull-downs to [swipeDown]
         // and passes pull-ups on to the pager, which opens the drawer.
         Box(Modifier.fillMaxSize().nestedScroll(swipeDown).verticalScroll(rememberScrollState())) {
-            Column(Modifier.fillMaxWidth().height(pageHeight).systemBarsPadding()) {
+            Column(Modifier.fillMaxWidth().height(pageHeight).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
                 // Apps along the top push the clock down to the bottom, out of their way.
                 val appsOnTop = settings.appsV == VAnchor.TOP
                 val placement = effectivePlacement(settings)
@@ -213,38 +225,87 @@ fun HomeScreen(
                 }
                 val search: (@Composable () -> Unit)? =
                     if (settings.showSearchButton) ({ SearchButton(settings.homeSearchAlpha, onSearchClick) }) else null
-                val strip: @Composable (Modifier) -> Unit = { mod ->
-                    BoxWithConstraints(mod.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        val vertical = settings.homeLayout == HomeLayout.COLUMN
-                        // The space the strip measured, never more than the screen itself allows.
-                        val screen = LocalConfiguration.current
-                        val available = if (vertical) maxHeight.value
-                        else min(maxWidth.value, screen.screenWidthDp - 20f)
-                        val requested = settings.iconSize
-                        // Your size stays and extra icons scroll, unless you asked for shrink-to-fit.
-                        val icon = IconFit.drawSize(entries.size, search != null, available, requested, settings.shrinkToFit)
-                        SideEffect {
-                            if (vertical) HomeArea.columnLength = available else HomeArea.rowLength = available
-                            HomeArea.iconSize = icon
+                // One line of the row, edge to edge: every section on [line], each in its own stretch.
+                val rowLine: @Composable (RowPlan, VAnchor) -> Unit = { plan, line ->
+                    val here = plan.sections.filter { it.section.v == line }
+                    // Left and right mean the sides of the screen, whichever way the language reads.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = (6f + 2 * IconFit.HALO * plan.icon).dp)) {
+                            here.forEach { p ->
+                                key(p.section) {
+                                    IconRow(
+                                        entries = entries.subList(p.start.coerceAtMost(entries.size), (p.start + p.count).coerceAtMost(entries.size)),
+                                        plan = p,
+                                        settings = settings,
+                                        notifications = notifications,
+                                        onAppClick = onAppClick,
+                                        onAppLongClick = onAppLongClick,
+                                        onFolderClick = onFolderClick,
+                                        onFolderLongClick = onFolderLongClick,
+                                        iconSize = plan.icon.dp,
+                                        modifier = Modifier.offset(x = p.x.dp),
+                                        search = search.takeIf { p.hasSearch },
+                                    )
+                                }
+                            }
                         }
-                        // Too many to fit: scroll, showing whole icons in an odd number of slots
-                        // (search counts as one) so one icon sits in the middle.
-                        val visible = IconFit.visibleApps(entries.size, search != null, available, icon)
-                        IconStrip(
-                            iconSize = icon.dp,
-                            maxVisible = visible,
-                            entries = entries,
-                            settings = settings,
-                            notifications = notifications,
-                            vertical = vertical,
-                            onAppClick = onAppClick,
-                            onAppLongClick = onAppLongClick,
-                            onFolderClick = onFolderClick,
-                            onFolderLongClick = onFolderLongClick,
-                            modifier = Modifier.align(settings.appsAlignment),
-                            search = search,
+                    }
+                }
+                val planFor: @Composable (Float) -> RowPlan = { width ->
+                    val plan = remember(settings, entries.size, width) { RowPlanner.plan(settings, entries.size, width) }
+                    SideEffect {
+                        HomeArea.rowLength = width - RowPlanner.EDGES
+                        HomeArea.iconSize = plan.icon
+                    }
+                    plan
+                }
+                val strip: @Composable (Modifier) -> Unit = { mod ->
+                    if (settings.homeLayout == HomeLayout.ROW) {
+                        BoxWithConstraints(mod) {
+                            val plan = planFor(maxWidth.value)
+                            Box(Modifier.align(settings.appsAlignment)) { rowLine(plan, plan.sections.first().section.v) }
+                        }
+                    } else {
+                        BoxWithConstraints(mod.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            val available = maxHeight.value
+                            // Your size stays and extra icons scroll, unless you asked for shrink-to-fit.
+                            val icon = IconFit.drawSize(entries.size, search != null, available, settings.iconSize, settings.shrinkToFit)
+                            SideEffect {
+                                HomeArea.columnLength = available
+                                HomeArea.iconSize = icon
+                            }
+                            IconColumn(
+                                entries = entries,
+                                settings = settings,
+                                notifications = notifications,
+                                onAppClick = onAppClick,
+                                onAppLongClick = onAppLongClick,
+                                onFolderClick = onFolderClick,
+                                onFolderLongClick = onFolderLongClick,
+                                iconSize = icon.dp,
+                                // Too many to fit: scroll, showing whole icons in an odd number of slots
+                                // (search counts as one) so one icon sits in the middle.
+                                maxVisible = IconFit.visibleApps(entries.size, search != null, available, icon),
+                                modifier = Modifier.align(settings.appsAlignment),
+                                search = search,
+                            )
+                        }
+                    }
+                }
+
+                val rowLines = if (settings.homeLayout == HomeLayout.ROW) rowSections(settings.rowCells).map { it.v }.distinct() else emptyList()
+                if (rowLines.size > 1) {
+                    // Apps on more than one line: the clock and widgets go in the clear space between.
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                        val plan = planFor(maxWidth.value)
+                        LinedHome(
+                            lines = rowLines,
+                            placement = placement,
+                            clock = { Column { clock() } },
+                            line = { rowLine(plan, it) },
                         )
                     }
+                    return@Column
                 }
 
                 if (settings.homeLayout != HomeLayout.ARC && placement != ClockPlacement.AUTO) {
@@ -304,6 +365,37 @@ fun effectivePlacement(settings: LauncherSettings): ClockPlacement = when (setti
     ClockPlacement.TOP, ClockPlacement.MIDDLE, ClockPlacement.BOTTOM ->
         if (settings.homeLayout == HomeLayout.ARC) ClockPlacement.AUTO else settings.clockPlacement
     ClockPlacement.AUTO -> ClockPlacement.AUTO
+}
+
+/** Several lines of apps at the top, middle or bottom, with the clock block in a clear spot. */
+@Composable
+private fun LinedHome(
+    lines: List<VAnchor>,
+    placement: ClockPlacement,
+    clock: @Composable () -> Unit,
+    line: @Composable (VAnchor) -> Unit,
+) {
+    val gap = with(LocalDensity.current) { 12.dp.roundToPx() }
+    Layout(contents = listOf(clock) + lines.map { v -> @Composable { line(v) } }, modifier = Modifier.fillMaxSize()) { measurables, cs ->
+        val w = cs.maxWidth
+        val h = cs.maxHeight
+        val placed = lines.mapIndexed { i, v -> v to measurables[i + 1].first().measure(Constraints(maxWidth = w, maxHeight = h)) }
+        val clockP = measurables[0].first().measure(Constraints(maxWidth = w, maxHeight = h))
+        val top = (h * 0.07f).toInt()
+        val bottom = h - clockP.height - (h * 0.06f).toInt()
+        val wanted = when (placement) {
+            ClockPlacement.TOP -> top
+            ClockPlacement.MIDDLE -> (h - clockP.height) / 2
+            ClockPlacement.BOTTOM -> bottom
+            // On its own it stays clear of the apps: the bottom when only that is free.
+            else -> if (VAnchor.TOP in lines && VAnchor.BOTTOM !in lines) bottom else top
+        }.coerceIn(0, (h - clockP.height).coerceAtLeast(0))
+        val spots = placeLines(h, clockP.height, wanted, placed.associate { (v, p) -> v to p.height }, gap)
+        layout(w, h) {
+            placed.forEach { (v, p) -> p.place(0, spots.lines.getValue(v)) }
+            clockP.place(0, spots.clock)
+        }
+    }
 }
 
 /**

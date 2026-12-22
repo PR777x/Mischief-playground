@@ -5,7 +5,12 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -153,6 +158,10 @@ data class LauncherSettings(
     val homeLayout: HomeLayout = HomeLayout.ARC,
     val appsH: HAnchor = HAnchor.RIGHT,
     val appsV: VAnchor = VAnchor.BOTTOM,
+    /** Every spot the row uses when it's more than one (see [cellIndex]); empty for just the position above. */
+    val appsCells: Set<Int> = emptySet(),
+    /** How many apps go in a section, by [RowSection.id], where the user chose; the rest share out by room. */
+    val sectionApps: Map<Int, Int> = emptyMap(),
     val arcSize: Float = 0.82f,
     val arcTrack: Boolean = true,
     val showSearchButton: Boolean = true,
@@ -268,9 +277,19 @@ class LauncherPrefs(context: Context) {
     private val _state = MutableStateFlow(read())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
 
+    // Saving happens in the background and only for the latest state: dragging a slider changes
+    // it dozens of times a second, and writing it all out each time made the preview stutter.
+    private val saves = Channel<Unit>(Channel.CONFLATED)
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            for (save in saves) prefs.edit().putString(KEY, encode(_state.value)).apply()
+        }
+    }
+
     fun update(transform: (LauncherState) -> LauncherState) {
-        val next = _state.updateAndGet(transform)
-        prefs.edit().putString(KEY, encode(next)).apply()
+        _state.update(transform)
+        saves.trySend(Unit)
     }
 
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) =
@@ -454,6 +473,8 @@ class LauncherPrefs(context: Context) {
             decode(JSONObject(raw))
         } catch (e: Exception) {
             Log.w(TAG, "Saved launcher state is unreadable; starting fresh", e)
+            // Keep it: the next change writes over the saved state, and this may be someone's whole setup.
+            prefs.edit().putString(KEY_UNREADABLE, raw).apply()
             LauncherState()
         }
     }
@@ -461,6 +482,7 @@ class LauncherPrefs(context: Context) {
     internal companion object {
         const val TAG = "LauncherPrefs"
         const val KEY = "state"
+        const val KEY_UNREADABLE = "state_unreadable"
 
         fun encode(s: LauncherState): String = JSONObject().apply {
             put("home", JSONArray(s.home))
@@ -534,6 +556,8 @@ class LauncherPrefs(context: Context) {
             put("homeLayout", st.homeLayout.name)
             put("appsH", st.appsH.name)
             put("appsV", st.appsV.name)
+            put("appsCells", JSONArray(st.appsCells.sorted()))
+            put("sectionApps", JSONObject().apply { st.sectionApps.toSortedMap().forEach { (k, v) -> put(k.toString(), v) } })
             put("arcSize", st.arcSize.toDouble())
             put("arcTrack", st.arcTrack)
             put("showSearchButton", st.showSearchButton)
@@ -585,7 +609,10 @@ class LauncherPrefs(context: Context) {
         fun decodeSettings(o: JSONObject): LauncherSettings {
             val d = LauncherSettings()
             fun bool(name: String, default: Boolean) = o.optBoolean(name, default)
-            fun float(name: String, default: Float) = o.optDouble(name, default.toDouble()).toFloat()
+            fun float(name: String, default: Float) =
+                o.optDouble(name, default.toDouble()).toFloat().takeIf { it.isFinite() } ?: default
+            // Shared codes and edited backups can hold anything: keep sizes to what home can draw.
+            fun float(name: String, default: Float, range: ClosedFloatingPointRange<Float>) = float(name, default).coerceIn(range)
             return LauncherSettings(
                 accent = o.optInt("accent", d.accent),
                 accentFromWallpaper = bool("accentFromWallpaper", d.accentFromWallpaper),
@@ -593,7 +620,7 @@ class LauncherPrefs(context: Context) {
                 clockPlacement = enumOr(o.optString("clockPlacement"), d.clockPlacement),
                 iconColor = enumOr(o.optString("iconColor"), d.iconColor),
                 iconShape = enumOr(o.optString("iconShape"), d.iconShape),
-                iconSize = float("iconSize", d.iconSize),
+                iconSize = float("iconSize", d.iconSize, 24f..96f),
                 iconGlow = bool("iconGlow", d.iconGlow),
                 iconPlate = enumOr(o.optString("iconPlate"), d.iconPlate),
                 alarmShowSource = bool("alarmShowSource", d.alarmShowSource),
@@ -602,8 +629,8 @@ class LauncherPrefs(context: Context) {
                 drawerOwnTheme = bool("drawerOwnTheme", d.drawerOwnTheme),
                 drawerAccent = o.optInt("drawerAccent", d.drawerAccent),
                 drawerTint = o.optInt("drawerTint", d.drawerTint),
-                drawerDim = float("drawerDim", d.drawerDim),
-                letterSize = float("letterSize", d.letterSize),
+                drawerDim = float("drawerDim", d.drawerDim, 0f..1f),
+                letterSize = float("letterSize", d.letterSize, 0.5f..2f),
                 showQuickRow = bool("showQuickRow", d.showQuickRow),
                 shrinkToFit = bool("shrinkToFit", d.shrinkToFit),
                 glowStrength = float("glowStrength", d.glowStrength).coerceIn(0.1f, 2f),
@@ -617,7 +644,7 @@ class LauncherPrefs(context: Context) {
                 rotateLock = bool("rotateLock", bool("rotateLockToo", d.rotateLock)),
                 rotatePaired = bool("rotatePaired", d.rotatePaired),
                 clockFont = enumOr(o.optString("clockFont"), d.clockFont),
-                clockSize = float("clockSize", d.clockSize),
+                clockSize = float("clockSize", d.clockSize, 32f..220f),
                 clockAlign = enumOr(o.optString("clockAlign"), d.clockAlign),
                 clockStacked = bool("clockStacked", d.clockStacked),
                 clockFormat = enumOr(o.optString("clockFormat"), d.clockFormat),
@@ -628,7 +655,15 @@ class LauncherPrefs(context: Context) {
                 // Older versions saved only which thumb the arc was for.
                 appsH = enumOr(o.optString("appsH"), if (o.optString("hand") == "LEFT") HAnchor.LEFT else d.appsH),
                 appsV = enumOr(o.optString("appsV"), d.appsV),
-                arcSize = float("arcSize", d.arcSize),
+                appsCells = o.optJSONArray("appsCells")
+                    ?.let { a -> List(a.length()) { a.optInt(it, -1) } }.orEmpty().filter { it in 0..8 }.toSet(),
+                sectionApps = o.optJSONObject("sectionApps")?.let { m ->
+                    m.keys().asSequence().mapNotNull { k ->
+                        val n = m.optInt(k, 0)
+                        k.toIntOrNull()?.takeIf { it in 0..8 && n in 1..99 }?.let { it to n }
+                    }.toMap()
+                }.orEmpty(),
+                arcSize = float("arcSize", d.arcSize, 0.4f..1.1f),
                 arcTrack = bool("arcTrack", d.arcTrack),
                 showSearchButton = bool("showSearchButton", d.showSearchButton),
                 showNotificationPeek = bool("showNotificationPeek", d.showNotificationPeek),
@@ -642,7 +677,7 @@ class LauncherPrefs(context: Context) {
                 gestureDoubleTapApp = o.optString("gestureDoubleTapApp", ""),
                 openKeyboardInDrawer = bool("openKeyboardInDrawer", d.openKeyboardInDrawer),
                 showLetterStrip = bool("showLetterStrip", d.showLetterStrip),
-                textScale = float("textScale", d.textScale),
+                textScale = float("textScale", d.textScale, 0.7f..1.6f),
                 showSuggestions = bool("showSuggestions", d.showSuggestions),
                 usagePromptDismissed = bool("usagePromptDismissed", d.usagePromptDismissed),
                 presetParts = o.optJSONArray("presetParts")?.strings()
@@ -656,8 +691,8 @@ class LauncherPrefs(context: Context) {
                 turnWithPhone = bool("followRotation", d.turnWithPhone),
                 fitWallpaperSideways = bool("fitWallpaperSideways", d.fitWallpaperSideways),
                 searchButtonTypes = bool("searchButtonTypes", d.searchButtonTypes),
-                homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha),
-                drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha),
+                homeSearchAlpha = float("homeSearchAlpha", d.homeSearchAlpha, 0f..1f),
+                drawerSearchAlpha = float("drawerSearchAlpha", d.drawerSearchAlpha, 0f..1f),
                 focusSkipUntil = o.optLong("focusSkipUntil", d.focusSkipUntil),
                 focusWindows = o.optJSONArray("focusWindows")?.let { a ->
                     (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }.map { w ->
@@ -673,7 +708,7 @@ class LauncherPrefs(context: Context) {
                 focusUntil = o.optLong("focusUntil", d.focusUntil),
                 timeAwareSuggestions = bool("timeAwareSuggestions", d.timeAwareSuggestions),
                 drawerView = enumOr(o.optString("drawerView"), d.drawerView),
-                widgetHeight = float("widgetHeight", d.widgetHeight),
+                widgetHeight = float("widgetHeight", d.widgetHeight, 0f..2000f),
                 widgetWidth = float("widgetWidth", d.widgetWidth).coerceIn(0f, 2000f),
                 widgetAlign = enumOr(o.optString("widgetAlign"), d.widgetAlign),
                 widgetOffsetX = float("widgetOffsetX", d.widgetOffsetX).coerceIn(-2000f, 2000f),

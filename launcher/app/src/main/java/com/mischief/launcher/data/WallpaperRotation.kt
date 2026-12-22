@@ -170,7 +170,7 @@ object WallpaperRotator {
         }
         p.edit()
             .putString("shown", JSONArray(round.takeLast(1000)).toString())
-            .apply { if (changed || photos.isEmpty()) putLong("lastAt", now) }
+            .putLong("lastAt", now) // even if no photo would open: trying again every minute would drain the battery
             .apply()
         schedule(app, settings)
         changed

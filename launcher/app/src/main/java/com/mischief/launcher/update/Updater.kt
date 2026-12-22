@@ -7,7 +7,9 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.mischief.launcher.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +21,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A newer build published on GitHub. */
 data class UpdateInfo(
@@ -58,6 +61,7 @@ class Updater(private val context: Context) {
     val status: StateFlow<UpdateStatus> = _status.asStateFlow()
 
     private val lock = Mutex()
+    private val installing = AtomicBoolean(false)
 
     val currentVersionName: String get() = BuildConfig.VERSION_NAME
 
@@ -67,9 +71,10 @@ class Updater(private val context: Context) {
         if (!force && now - prefs.getLong(KEY_LAST_CHECK, 0L) < maxAgeMs) return@withLock
         if (force) _status.value = UpdateStatus.Checking
         val result = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
-        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
         result
             .onSuccess { latest ->
+                // Only a check that got through counts, so being offline doesn't put it off for hours.
+                prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
                 _available.value = latest?.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
                 if (force) _status.value = if (_available.value == null) UpdateStatus.UpToDate else UpdateStatus.Idle
             }
@@ -81,12 +86,17 @@ class Updater(private val context: Context) {
 
     /** Downloads [info] and asks Android to install it over this app. */
     suspend fun install(info: UpdateInfo) {
+        if (!installing.compareAndSet(false, true)) return // a second tap while it's downloading
+        try { installOnce(info) } finally { installing.set(false) }
+    }
+
+    private suspend fun installOnce(info: UpdateInfo) {
         if (!context.packageManager.canRequestPackageInstalls()) {
             _status.value = UpdateStatus.NeedsInstallPermission
             return
         }
         try {
-            val apk = withContext(Dispatchers.IO) { download(info) }
+            val apk = withContext(Dispatchers.IO) { download(info).also { checkApk(it, info) } }
             _status.value = UpdateStatus.Installing
             // Android's own installer screen, the same one that opens for a downloaded APK.
             // Some phones (Samsung among them) never finish a session install that an app
@@ -96,6 +106,9 @@ class Updater(private val context: Context) {
             } else {
                 withContext(Dispatchers.IO) { commit(apk, info.versionCode) }
             }
+        } catch (e: CancellationException) {
+            _status.value = UpdateStatus.Idle
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Update failed", e)
             _status.value = UpdateStatus.Failed("Download failed. Try again in a moment.")
@@ -163,6 +176,14 @@ class Updater(private val context: Context) {
             conn.disconnect()
         }
         return file
+    }
+
+    /** Refuses a half-finished download, or a file that isn't this app at the version promised. */
+    private fun checkApk(apk: File, info: UpdateInfo) {
+        if (info.sizeBytes > 0 && apk.length() != info.sizeBytes) error("Got ${apk.length()} of ${info.sizeBytes} bytes")
+        val pkg = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: error("Not a readable APK")
+        if (pkg.packageName != context.packageName) error("It's ${pkg.packageName}, not this app")
+        if (PackageInfoCompat.getLongVersionCode(pkg) <= BuildConfig.VERSION_CODE) error("It isn't newer than this version")
     }
 
     private fun openSystemInstaller(apk: File): Boolean = runCatching {

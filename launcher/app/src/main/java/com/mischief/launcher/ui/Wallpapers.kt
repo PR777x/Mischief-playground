@@ -705,8 +705,17 @@ fun drawWallpaper(canvas: Canvas, width: Int, height: Int, style: WallpaperStyle
     canvas.drawRect(0f, 0f, w, h, paint)
 }
 
-/** The phone's full screen size in pixels, status and navigation bars included. */
+/**
+ * The full screen size in pixels, bars included. A phone's is always given upright, even while
+ * it's held sideways: the wallpaper has to fit the way the phone is used most.
+ */
 fun screenPixels(context: Context): Pair<Int, Int> {
+    val (w, h) = screenNow(context)
+    val phone = context.resources.configuration.smallestScreenWidthDp < 600
+    return if (phone && w > h) h to w else w to h
+}
+
+private fun screenNow(context: Context): Pair<Int, Int> {
     val wm = context.getSystemService(WindowManager::class.java)
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
         val bounds = wm.maximumWindowMetrics.bounds

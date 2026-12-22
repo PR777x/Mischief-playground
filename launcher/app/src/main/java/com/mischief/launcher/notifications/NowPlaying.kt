@@ -54,6 +54,7 @@ object NowPlaying {
     /** Starts following sessions; call when home is shown. Quietly does nothing without access. */
     fun start(context: Context) {
         if (!NotificationCenter.hasAccess(context)) {
+            stop() // access may have been turned off while home was away
             _track.value = null
             return
         }

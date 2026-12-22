@@ -56,6 +56,8 @@ fun LauncherSettings.withPart(part: LookPart, from: LauncherSettings): LauncherS
         homeLayout = from.homeLayout,
         appsH = from.appsH,
         appsV = from.appsV,
+        appsCells = from.appsCells,
+        sectionApps = from.sectionApps,
         arcSize = from.arcSize,
         arcTrack = from.arcTrack,
         showSearchButton = from.showSearchButton,
@@ -79,7 +81,8 @@ object ThemeCode {
 
     fun encode(name: String, look: LauncherSettings): String {
         val defaults = LauncherPrefs.encodeSettings(LauncherSettings())
-        val mine = LauncherPrefs.encodeSettings(LauncherSettings().withParts(SettingParts, look))
+        // Not the icon pack: it names an app on this phone, which others may not have.
+        val mine = LauncherPrefs.encodeSettings(LauncherSettings().withParts(SettingParts, look).copy(iconPack = ""))
         val diff = JSONObject()
         for (key in mine.keys()) {
             val value = mine.get(key)
@@ -96,6 +99,6 @@ object ThemeCode {
         val payload = text.substring(start + PREFIX.length).takeWhile { it.isLetterOrDigit() || it == '-' || it == '_' }
         val body = JSONObject(String(Base64.getUrlDecoder().decode(payload)))
         val look = LauncherPrefs.decodeSettings(body.getJSONObject("s"))
-        body.optString("n").ifBlank { "Shared theme" }.take(30) to LauncherSettings().withParts(SettingParts, look)
+        body.optString("n").ifBlank { "Shared theme" }.take(30) to LauncherSettings().withParts(SettingParts, look).copy(iconPack = "")
     }.getOrNull()
 }

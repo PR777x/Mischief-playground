@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: only the setup is backed up or moved to a new phone. Widget ids, the wallpaper
+     copy, crash reports and caches belong to this phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="launcher.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="launcher.xml" />
+    </device-transfer>
+</data-extraction-rules>

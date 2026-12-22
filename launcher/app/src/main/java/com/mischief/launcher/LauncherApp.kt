@@ -15,7 +15,6 @@ import com.mischief.launcher.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -53,8 +52,8 @@ class LauncherApp : Application() {
         if (widgets.adoptLegacyPlacement(prefs.state.value.settings.legacyWidgetPlacement())) {
             prefs.updateSettings { it.copy(widgetWidth = 0f, widgetHeight = 0f, widgetAlign = ClockAlign.CENTER, widgetOffsetX = 0f, widgetOffsetY = 0f) }
         }
-        // An installed or updated app may have a new icon: drop cached ones.
-        scope.launch { repository.apps.drop(1).collect { icons.clear() } }
+        // An installed or updated app may have a new icon, and the icon pack itself may have changed.
+        scope.launch { repository.changed.collect { icons.packageChanged(it, prefs.state.value.settings.iconPack) } }
         // Follow the icon pack picked in settings.
         scope.launch { prefs.state.map { it.settings.iconPack }.distinctUntilChanged().collect { icons.usePack(it) } }
     }
